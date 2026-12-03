@@ -28,7 +28,7 @@ function bkPasangAdj(upcut, cl){
   let cocok = 0;
   for(const x of cl.filter(y => BK_CL_ADJ.test(y.tipe))){
     let i = sisa.findIndex(y => Math.abs(y.amt) === x.amt && low(y.user) && low(y.user) === low(x.tid));
-    if(i < 0) i = sisa.findIndex(y => Math.abs(y.amt) === x.amt);
+    if(i < 0 && !/^withdraw$/i.test(x.tipe)) i = sisa.findIndex(y => Math.abs(y.amt) === x.amt);
     if(i >= 0){ sisa.splice(i, 1); cocok++; } else if(!/^withdraw$/i.test(x.tipe)) boSaja.push(x);   // WD biasa udah dicek di kartu Withdraw
   }
   return {bukuSaja:sisa, boSaja, cocok};
@@ -287,6 +287,58 @@ function parseDetail(doc){
     trxT:wkt(c(tr, K.trx)), conf:wkt(c(tr, K.jam))
   })).filter(x => x.user && x.amt > 0);
 }
+// Transaction New Record apa adanya (semua fund method) -> [{tid, user, fm, debit, credit, conf, notes}]
+function parseNR(doc){
+  const t = [...doc.querySelectorAll('table')].sort((a,b) => b.querySelectorAll('tr').length - a.querySelectorAll('tr').length)[0];
+  if(!t) return [];
+  const th = [...t.querySelectorAll('thead th')].map(x => x.textContent.trim().toLowerCase());
+  const k = (re, def) => { const i = th.findIndex(x => re.test(x)); return i >= 0 ? i : def; };
+  const K = {tid:k(/transaction id/,2), user:k(/^username/,4), fm:k(/fund method/,7), deb:k(/^debit/,11), kre:k(/^credit/,12), jam:k(/co[mn]firmed.*time|rejected time/,14), note:k(/^notes?/,15)};
+  const c = (tr, i) => tr.children[i] ? tr.children[i].textContent.trim().replace(/\s+/g,' ') : '';
+  return [...t.querySelectorAll('tbody tr')].filter(tr => tr.children.length > 8).map(tr => ({
+    tid:c(tr, K.tid).split(' ')[0], user:c(tr, K.user).split(' ')[0], fm:c(tr, K.fm), debit:Math.round(angka(c(tr, K.deb)) || 0), credit:Math.round(angka(c(tr, K.kre)) || 0),
+    conf:(c(tr, K.jam).match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/) || [''])[0], notes:c(tr, K.note)
+  })).filter(x => x.user);
+}
+// WD yang udah di-confirm lalu di-adjust balik ke member (Manual Adjustment kredit, username + nominal sama) = bukan selisih.
+// adj = Transaction New Record "ALL Adjustment" tgl D · wdD / wdD0 = WD Confirm tgl D / D-1 (wdD0 boleh null)
+function bkWdAdjust(adj, wdD, wdD0){
+  const kol = l => (l || []).filter(y => !/adjust/i.test(y.fm) && (y.debit || y.credit)).map(y => Object.assign({amt:y.debit || y.credit}, y));
+  const kolam = [kol(wdD), kol(wdD0)], pairs = [], sisa = [];
+  for(const a of (adj || []).filter(y => /adjust/i.test(y.fm) && y.credit > 0)){
+    let p = null;
+    for(const [i, L] of kolam.entries()){
+      const j = L.findIndex(y => y.user.toLowerCase() === a.user.toLowerCase() && y.amt === a.credit && (!a.conf || !y.conf || y.conf <= a.conf));
+      if(j >= 0){ p = Object.assign({hariIni:i === 0}, L.splice(j, 1)[0]); break; }
+    }
+    if(p) pairs.push({user:a.user, amt:a.credit, tid:a.tid, notes:a.notes, conf:a.conf, wdTid:p.tid, wdFm:p.fm, wdConf:p.conf, hariIni:p.hariIni});
+    else sisa.push(a);
+  }
+  // dikembalikan lalu ditarik manual lagi (Adjustment kredit + debit, username + nominal sama) = saling nutup
+  const tarik = (adj || []).filter(y => /adjust/i.test(y.fm) && y.debit > 0);
+  for(const a of sisa.slice()){
+    const j = tarik.findIndex(y => y.user.toLowerCase() === a.user.toLowerCase() && y.debit === a.credit);
+    if(j < 0) continue;
+    const t = tarik.splice(j, 1)[0]; sisa.splice(sisa.indexOf(a), 1);
+    pairs.push({user:a.user, amt:a.credit, tid:a.tid, tid2:t.tid, notes:a.notes + ' + ' + t.notes, conf:a.conf, hariIni:false, netral:true});
+  }
+  return {pairs, sisa};
+}
+// pasang hasil bkWdAdjust ke kartu Withdraw. Refund yang udah dicatat di UP / CUT CREDIT buku (WD-nya tetap ada di buku) nggak dikurangin.
+function bkWdPakaiAdjust(r, wa){
+  const w = r.wd; if(!w) return;
+  const upcut = ((r.coinH || {}).upcut || []).slice(), low = v => String(v == null ? '' : v).trim().toLowerCase();
+  for(const p of wa.pairs){
+    const i = upcut.findIndex(y => Math.abs(y.amt) === p.amt && low(y.user) === low(p.user));
+    p.diBuku = i >= 0; if(i >= 0) upcut.splice(i, 1);
+  }
+  const pakai = wa.pairs.filter(x => !x.diBuku);
+  wa.pakai = pakai; wa.tid = new Set(pakai.flatMap(x => x.tid2 ? [x.tid, x.tid2] : [x.tid]));
+  wa.amt = pakai.filter(x => x.hariIni && !x.netral).reduce((s, x) => s + x.amt, 0); wa.n = pakai.filter(x => x.hariIni).length;
+  w.wdAdj = wa; const bo = w.bo - wa.amt;
+  w.pas = w.buku === bo + w.adj || (w.adj > 0 && w.buku === bo);
+  w.tanpaAdj = w.adj > 0 && w.buku === bo;
+}
 
 // ---------- CARI ID SELISIH (v1.1.0) ----------
 // BO ngitung deposit per tanggal CONFIRM. Trx yang dibuat jelang tengah malam & di-confirm lewat 00:00 = "nyebrang":
@@ -430,5 +482,5 @@ function bkCoinLog(r, cl){
 
 G.MGS = {stHariWIB, stGeser, stJamWIB, slWIB, formatRibuan, stRp, clRp, angka, clAwal, clAkhir, BK_TOL,
   bkSheetId, bkTabTrx, bkKolAkhir, bkWorkbook, bkRange, bkTgl, bkAngka, bkKunci, bkKunciBO, bkSama, bkBaca, bkTopUp, bkCoinBuku, bkPasangAdj, bkCocok,
-  parseSummary, parseCreditLog, parseDetail, boDari, bkGabung, bkRentangCum, bkCoinLog, bkCariSelisih, tglJam};
+  parseSummary, parseCreditLog, parseDetail, parseNR, bkWdAdjust, bkWdPakaiAdjust, boDari, bkGabung, bkRentangCum, bkCoinLog, bkCariSelisih, tglJam};
 })(typeof globalThis !== 'undefined' ? globalThis : this);

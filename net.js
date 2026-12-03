@@ -62,15 +62,15 @@ function Bo(web){
     const tok = await token();
     return M.parseCreditLog(await f('/agent_credit_logs', 'POST', new URLSearchParams({_token:tok, date:tgl, date_end:M.stGeser(tgl, 1)}).toString()), tgl);
   }
-  async function detail(tgl, label){
+  // Transaction New Record (status Confirm) tgl itu · pilihFm(options) -> option fund method · reRecord = recordType
+  async function nr(tgl, pilihFm, reRecord, namaFm){
     const d0 = html(await f('/transactions/transaction_new_record')), fm = d0.getElementById('searchForm');
     if(!fm) throw new Error('form Transaction New Record nggak ketemu');
     const tok = tokDari(d0);
     const sel = n => fm.querySelector(`[name="${n}"]`);
     const opt = (n, re) => ([...((sel(n)||{}).options||[])].find(o => re.test(o.text.trim())) || {}).value;
-    const up = s => String(s||'').trim().toUpperCase().replace(/\s+/g,' ');
-    const fmOpt = [...((sel('fund_methods[]')||{}).options||[])].find(o => up(o.value) === up(label));
-    if(!fmOpt) throw new Error('fund method ' + label + ' nggak ada di Transaction New Record');
+    const fmOpt = pilihFm([...((sel('fund_methods[]')||{}).options||[])]);
+    if(!fmOpt) throw new Error('fund method ' + namaFm + ' nggak ada di Transaction New Record');
     const body = new URLSearchParams();
     [...fm.elements].forEach(el => {
       if(!el.name || el.disabled || el.multiple) return;
@@ -78,16 +78,30 @@ function Bo(web){
       let v = el.tagName === 'SELECT' ? (([...el.options].find(o => o.selected) || el.options[0] || {}).value || '') : (el.value || '');
       if(el.name === '_token') v = tok || v;
       else if(el.name === 'daterange') v = tgl + ' 00:00:00 - ' + tgl + ' 23:59:59';
-      else if(el.name === 'recordType') v = opt('recordType', /credit/i) || v;
+      else if(el.name === 'recordType') v = opt('recordType', reRecord) || v;
       else if(el.name === 'status') v = opt('status', /^confirm/i) || v;
       else if(el.name === 'form_option') v = 'Search';
       body.append(el.name, v);
     });
     body.append('fund_methods[]', fmOpt.value); body.append('promo_data', '');
-    return M.parseDetail(html(await f('/transactions/transaction_new_record_ajax', 'POST', body.toString())));
+    return html(await f('/transactions/transaction_new_record_ajax', 'POST', body.toString()));
+  }
+  const up = s => String(s||'').trim().toUpperCase().replace(/\s+/g,' ');
+  async function detail(tgl, label){
+    return M.parseDetail(await nr(tgl, o => o.find(x => up(x.value) === up(label)), /credit/i, label));
+  }
+  // WD Confirm semua fund method / Manual Adjustment tgl itu
+  const wdList = tgl => nr(tgl, o => o.find(x => x.value === 'all' || /^all$/i.test(x.text.trim())), /debit/i, 'ALL').then(M.parseNR);
+  const adjList = tgl => nr(tgl, o => o.find(x => /^all adjustment$/i.test(x.text.trim())), /^all$/i, 'ALL Adjustment').then(M.parseNR);
+  async function wdAdjust(tgl){
+    const [adj, wdD] = await Promise.all([adjList(tgl), wdList(tgl)]);
+    let hasil = M.bkWdAdjust(adj, wdD, null);
+    // refund WD yang di-confirm kemarin (lewat tengah malam)
+    if(hasil.sisa.some(a => !/bronze|bonus|promo/i.test(a.notes))) hasil = M.bkWdAdjust(adj, wdD, await wdList(M.stGeser(tgl, -1)));
+    return hasil;
   }
   async function tes(){ const d = await formSum(); if(!tokDari(d)) throw new Error('halaman BO kebuka tapi nggak ada token — sesi habis?'); return (d.title || '').trim(); }
-  return {summary, creditLog, detail, tes};
+  return {summary, creditLog, detail, wdAdjust, tes};
 }
 
 // ---------- Google Sheet ----------
