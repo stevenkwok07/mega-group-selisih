@@ -112,7 +112,7 @@ async function gapi(url){
 async function bukuRobot(sid){
   const api = 'https://sheets.googleapis.com/v4/spreadsheets/' + sid, q = n => "'" + n.replace(/'/g, "''") + "'";
   let meta;
-  try{ meta = await gapi(api + '?fields=sheets.properties.title'); }
+  try{ meta = await gapi(api + '?fields=' + encodeURIComponent('sheets(properties.title,protectedRanges.range)')); }
   catch(e){ throw new Error(/permission|404|not found/i.test(e.message) ? 'buku belum di-share ke ' + ((saTok && saTok.email) || 'email robot') + ' (Bagikan → Viewer)' : e.message); }
   const judul = (meta.sheets || []).map(x => x.properties.title), cari = n => judul.find(t => t.trim().toUpperCase() === n);
   const coin = cari('COIN HISTORY'); if(!coin) throw new Error('tab COIN HISTORY nggak ada di buku');
@@ -125,13 +125,14 @@ async function bukuRobot(sid){
       if(v && v.note){ let col = '', n = c + 1; while(n){ col = String.fromCharCode(65 + (n - 1) % 26) + col; n = Math.floor((n - 1) / 26); } note['COIN HISTORY'][col + (i + 1)] = v.note; }
     }));
   }catch(e){}
-  let tab = [...new Set([...M.bkRange(rumus['COIN HISTORY'].A3, 'COIN HISTORY'), ...M.bkRange(rumus['COIN HISTORY'].A1, 'COIN HISTORY')].map(x => x.tab).concat('COIN HISTORY'))];
-  if(tab.length < 2) tab = ['COIN HISTORY','WITHDRAW','DANA','SL WD BOT BCA','WITHDRAW BOT','JMPAY','EWALLET','PULSA'];
-  tab = tab.filter(n => !/^(LOGIN|AKUN|NOMOR)/.test(n)).map(cari).filter(Boolean);
+  // v1.2.0: semua tab, kecuali yang di-lock satu sheet penuh (COIN HISTORY tetap dibaca)
+  const lock = (meta.sheets || []).filter(s => (s.protectedRanges || []).some(p => p.range && ['startRowIndex','endRowIndex','startColumnIndex','endColumnIndex'].every(k => p.range[k] == null)))
+    .map(s => s.properties.title.trim().toUpperCase()).filter(n => n !== 'COIN HISTORY');
+  const tab = judul.filter(t => { const n = t.trim().toUpperCase(); return n === 'COIN HISTORY' || (!lock.includes(n) && !/^(LOGIN|AKUN|NOMOR)/.test(n)); });
   const v = await gapi(api + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&' + tab.map(n => 'ranges=' + encodeURIComponent(q(n))).join('&'));
   const tabs = {};
   (v.valueRanges || []).forEach((x, i) => { tabs[tab[i].trim().toUpperCase()] = (x.values || []).map(r => r.map(c => c == null ? '' : c)); });
-  return {tabs, rumus, note};
+  return {tabs, rumus, note, lock};
 }
 
 G.NET = {EXT_ID, VERSI_EXT_MIN, kirim, lebihBaru, Bo, bukuGoogle, bukuRobot};

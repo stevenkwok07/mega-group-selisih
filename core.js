@@ -22,7 +22,6 @@ const BK_ALIAS = {'QRIS HOKI':'QRISHOKI','QHOKI':'QRISHOKI','QRIS ANDA':'QRISAND
 const BK_CL_BIASA = /^(deposit|qrishoki withdraw confirmed|promotion|reach to|cashrebate|adjustment deposit|adjustment withdraw(al)?|withdraw)$/i;
 const BK_CL_ADJ = /^(adjustment deposit|adjustment withdraw(al)?|withdraw)$/i;
 const BK_TOL = 5;   // toleransi pembulatan coin (rebate BO pakai sen, buku dibulatkan)
-const TAB_STD = ['COIN HISTORY','WITHDRAW','DANA','SL WD BOT BCA','WITHDRAW BOT','JMPAY','EWALLET','PULSA'];
 
 function bkPasangAdj(upcut, cl){
   const sisa = upcut.slice(), boSaja = [], low = v => String(v == null ? '' : v).trim().toLowerCase();
@@ -30,9 +29,21 @@ function bkPasangAdj(upcut, cl){
   for(const x of cl.filter(y => BK_CL_ADJ.test(y.tipe))){
     let i = sisa.findIndex(y => Math.abs(y.amt) === x.amt && low(y.user) && low(y.user) === low(x.tid));
     if(i < 0) i = sisa.findIndex(y => Math.abs(y.amt) === x.amt);
-    if(i >= 0){ sisa.splice(i, 1); cocok++; } else boSaja.push(x);
+    if(i >= 0){ sisa.splice(i, 1); cocok++; } else if(!/^withdraw$/i.test(x.tipe)) boSaja.push(x);   // WD biasa udah dicek di kartu Withdraw
   }
   return {bukuSaja:sisa, boSaja, cocok};
+}
+// tab transaksi = COIN HISTORY + tab yang baris 4-nya ada DATE & USER ID, nggak di-lock, bukan LOGIN / AKUN / NOMOR
+function bkTabTrx(wb){
+  const kunci = wb.lock || [];
+  return Object.keys(wb.tabs).filter(n => n === 'COIN HISTORY' || (!kunci.includes(n) && !/^(LOGIN|AKUN|NOMOR)/.test(n) &&
+    (h => h.includes('DATE') && h.includes('USER ID'))((wb.tabs[n][3] || []).map(bkUp))));
+}
+// kolom bank terakhir: dari G ke kanan sampai sebelum judul teks (NAME / BANK NAME / …) di baris 4
+function bkKolAkhir(rows){
+  const h = (rows || [])[3] || []; let c = 6;
+  while(c + 1 < h.length && !(typeof h[c + 1] === 'string' && h[c + 1].trim() && isNaN(+h[c + 1].replace(/[.,]/g, '')))) c++;
+  return c;
 }
 const bkSheetId = link => (String(link).match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/) || [])[1] || '';
 
@@ -96,7 +107,7 @@ async function bkWorkbook(buf){
 // rumus "G5:Q1052,WITHDRAW!G5:T1052,'SL WD BOT BCA'!G5:V1052" -> [{tab, c1, c2, r1, r2}]
 function bkRange(fx, tabSendiri){
   const out = [];
-  for(const m of String(fx||'').matchAll(/(?:'([^']+)'|([A-Za-z][\w ]*?))?!?\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)/g)){
+  for(const m of String(fx||'').matchAll(/(?:(?:'([^']+)'|([A-Za-z][\w ]*?))!)?\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)/g)){
     const pre = m[0].includes('!') ? (m[1] || m[2] || '').trim().toUpperCase() : tabSendiri;
     out.push({tab:pre, c1:bkKol(m[3]), c2:bkKol(m[5]), r1:+m[4]-1, r2:+m[6]-1});
   }
@@ -132,10 +143,12 @@ function bkBaca(wb, tgl){
   const T = wb.tabs, coin = T['COIN HISTORY'];
   if(!coin) throw new Error('tab COIN HISTORY nggak ada di buku');
   const rA3 = (wb.rumus['COIN HISTORY'] || {}).A3 || '', rA1 = (wb.rumus['COIN HISTORY'] || {}).A1 || '';
-  let rg = bkRange((rA3.split('-').slice(1).join('-')) || '', 'COIN HISTORY').filter(x => x.c1 > 0);
-  if(!rg.length) rg = Object.keys(T).filter(n => TAB_STD.includes(n)).map(n => ({tab:n, c1:6, c2:Math.max(6, (T[n][3]||[]).length - 2), r1:4, r2:1051}));
-  let rgA = bkRange(rA1, 'COIN HISTORY').filter(x => x.c1 === 0);
-  if(!rgA.length) rgA = rg.map(x => ({tab:x.tab, c1:0, c2:0, r1:x.r1, r2:x.r2}));
+  // v1.2.0: baca SEMUA tab transaksi (kecuali yang di-lock / LOGIN / AKUN / NOMOR) & SEMUA baris.
+  // Rumus A3 / A1 cuma dipakai buat kolom bank; batas baris rumus (mis. 1334) diabaikan.
+  const semua = bkTabTrx(wb);
+  const rg = bkRange((rA3.split('-').slice(1).join('-')) || '', 'COIN HISTORY').filter(x => x.c1 > 0 && semua.includes(x.tab)).map(x => Object.assign(x, {r2:1e9}));
+  semua.filter(n => !rg.some(x => x.tab === n)).forEach(n => rg.push({tab:n, c1:6, c2:bkKolAkhir(T[n]), r1:4, r2:1e9}));
+  const rgA = semua.map(n => ({tab:n, c1:0, c2:0, r1:(rg.find(x => x.tab === n) || {r1:4}).r1, r2:1e9}));
   const kol = {}, upcut = [], info = {rumusA3:rA3, tab:[...new Set(rg.map(x => x.tab))]}, tot = {A:0, bank:0}, cum = {hari:{}}, batas = stGeser(tgl, -16);
   cum.semua = {};
   const kumul = (dt, k, v) => {
@@ -270,7 +283,7 @@ function parseDetail(doc){
   const c = (tr, i) => tr.children[i] ? tr.children[i].textContent.trim().replace(/\s+/g,' ') : '';
   const wkt = s => (String(s).match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/) || [''])[0];
   return [...t.querySelectorAll('tbody tr')].filter(tr => tr.children.length > 8).map(tr => ({
-    tid:c(tr, K.tid).split(' ')[0], user:c(tr, K.user), amt:Math.round(angka(c(tr, K.credit)) || 0), akun:c(tr, K.bank), jam:c(tr, K.jam),
+    tid:c(tr, K.tid).split(' ')[0], user:c(tr, K.user).split(' ')[0], amt:Math.round(angka(c(tr, K.credit)) || 0), akun:c(tr, K.bank), jam:c(tr, K.jam),
     trxT:wkt(c(tr, K.trx)), conf:wkt(c(tr, K.jam))
   })).filter(x => x.user && x.amt > 0);
 }
@@ -284,7 +297,7 @@ const tglJam = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + ' ' + s.slice(11)
 function bkCariBuku(wb, tglList, user, amt){
   const out = [], u = String(user).trim().toLowerCase();
   for(const t of tglList){
-    let B; try{ B = bkBaca(wb, t); }catch(e){ continue; }
+    let B; try{ const C = wb._cache || (wb._cache = {}); B = C[t] || (C[t] = bkBaca(wb, t)); }catch(e){ continue; }
     for(const x of Object.values(B.kol)) for(const y of x.buku) if(y.amt === amt && String(y.user).trim().toLowerCase() === u) out.push({tgl:t, kunci:x.kunci, tab:y.tab, row:y.row});
   }
   return out;
@@ -416,6 +429,6 @@ function bkCoinLog(r, cl){
 }
 
 G.MGS = {stHariWIB, stGeser, stJamWIB, slWIB, formatRibuan, stRp, clRp, angka, clAwal, clAkhir, BK_TOL,
-  bkSheetId, bkWorkbook, bkRange, bkTgl, bkAngka, bkKunci, bkKunciBO, bkSama, bkBaca, bkTopUp, bkCoinBuku, bkPasangAdj, bkCocok,
+  bkSheetId, bkTabTrx, bkKolAkhir, bkWorkbook, bkRange, bkTgl, bkAngka, bkKunci, bkKunciBO, bkSama, bkBaca, bkTopUp, bkCoinBuku, bkPasangAdj, bkCocok,
   parseSummary, parseCreditLog, parseDetail, boDari, bkGabung, bkRentangCum, bkCoinLog, bkCariSelisih, tglJam};
 })(typeof globalThis !== 'undefined' ? globalThis : this);

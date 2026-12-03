@@ -1,7 +1,7 @@
 // MEGA GROUP SELISIH — tampilan + alur Cek Buku
 (function () {
 'use strict';
-const VERSI_WEB = '1.1.1';
+const VERSI_WEB = '1.2.0';
 const M = window.MGS, N = window.NET, $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {stRp, clRp, formatRibuan, clAwal, clAkhir, stHariWIB, stGeser, stJamWIB, BK_TOL} = M;
@@ -194,7 +194,7 @@ function render(){
         ? `Selisih ${clRp(cb.selisih)} udah ada dari sebelum ${esc(r.tgl)} (bawaan hari sebelumnya) — gerak coin tanggal ini sendiri PAS. Cek tanggal sebelumnya.`
         : `Selisih baru muncul di ${esc(r.tgl)}: <b>${clRp(cb.baru)}</b> → cek UP / CUT CREDIT buku & Credit Log tipe nggak dikenal di bawah.`);
       if(k.topup.length) info.push('Top up di note ' + esc(k.awalRef) + ': ' + k.topup.map(t => esc(t.tgl.slice(5)) + ' ' + clRp(t.amt) + (t.ket ? ' (' + esc(t.ket) + ')' : '')).join(' · '));
-      if(k.a3 && Math.abs(k.a3 - k.a3Hitung) > BK_TOL) info.push(`ℹ A3 buku ${clRp(k.a3)} ≠ hitungan ${clRp(k.a3Hitung)} — ada baris tanpa tanggal yang kebaca di A3 (nggak kehitung per tanggal).`);
+      if(k.a3 && Math.abs(k.a3 - k.a3Hitung) > BK_TOL) info.push(`ℹ A3 buku ${clRp(k.a3)} ≠ hitungan ${clRp(k.a3Hitung)} — rumus A3 di buku nggak nyakup semua baris / tab (web baca semua), atau ada baris tanpa tanggal.`);
       html += kartu('🪙 COIN Buku vs Coin Log', subCb,
         [['Coin buku akhir ' + esc(r.tgl.slice(5)), clRp(k.akhir)], ['Coin Log saldo akhir', `${clRp(cb.log.akhir)} <small style="display:inline;color:var(--dim)">(${esc(cb.log.tAkhir.slice(5))})</small>`],
          ['Selisih (Buku − Coin Log)', sgn(Math.round(cb.selisih)), 1], ['Selisih awal hari (kemarin)', sgn(Math.round(cb.selisihAwal)), 1], ['Selisih baru tanggal ini', sgn(Math.round(cb.baru)), 1],
