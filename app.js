@@ -1,7 +1,7 @@
 // MEGA GROUP SELISIH — tampilan + alur Cek Buku
 (function () {
 'use strict';
-const VERSI_WEB = '1.1.0';
+const VERSI_WEB = '1.1.1';
 const M = window.MGS, N = window.NET, $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {stRp, clRp, formatRibuan, clAwal, clAkhir, stHariWIB, stGeser, stJamWIB, BK_TOL} = M;
@@ -262,7 +262,7 @@ function render(){
   }
   if(r.coin) r.coin.aneh.forEach(y => baris.push(['COIN', `<span class="k" style="color:var(--warn)">Credit Log tipe nggak dikenal</span><br><small style="color:var(--dim)">${esc(y.tipe)} · ${y.arah}</small>`, '', y.amt, 'ID ' + esc(y.tid) + ' · ' + esc(y.t), '', 'oleh ' + y.by]));
   if(baris.length){
-    out += `<div class="bar"><span class="hint" style="margin:0">${baris.length} baris selisih. Salin = Bagian · ID · Nominal · Keterangan · Detail.</span><span class="grow"></span><button class="btn sm" type="button" id="copy">⧉ Salin selisih</button></div>
+    out += `<div class="bar"><span class="hint" style="margin:0">${baris.length} baris selisih. Salin = Bagian · ID · Nominal · Alasan · Detail.</span><span class="grow"></span><button class="btn sm" type="button" id="copy">⧉ Salin selisih</button></div>
     <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Bagian</th><th>Keterangan</th><th>ID Member</th><th style="text-align:right">Nominal</th><th>Detail</th><th>Rekening</th><th>Nama / Info</th></tr></thead><tbody>`
     + baris.map((x,i) => `<tr><td>${i+1}</td><td>${esc(x[0])}</td><td>${x[1]}</td><td class="m">${esc(x[2]||'-')}</td><td class="n">${stRp(x[3])}</td><td class="m" style="font-size:11px">${x[4]}</td><td class="m" style="font-size:11px;color:var(--dim)">${esc(x[5]||'-')}</td><td style="font-size:12px;color:var(--dim)">${esc(x[6]||'-')}</td></tr>`).join('')
     + '</tbody></table></div>';
