@@ -1,0 +1,138 @@
+// MEGA GROUP SELISIH — akses BO + Google Sheet lewat ekstensi Jembatan (login profile Chrome / cookie tempel).
+(function (G) {
+'use strict';
+const M = G.MGS;
+const EXT_ID = 'peeeaaklklponchbbgdkeapgcdaabaek';
+const VERSI_EXT_MIN = '1.0.0';
+const html = t => new DOMParser().parseFromString(t, 'text/html');
+
+function kirim(pesan){
+  return new Promise((res, rej) => {
+    const rt = G.chrome && G.chrome.runtime;
+    if(!rt || !rt.sendMessage) return rej(Object.assign(new Error('ekstensi Jembatan belum terpasang (atau bukan Chrome)'), {noExt:true}));
+    try{
+      rt.sendMessage(EXT_ID, pesan, b => {
+        const le = rt.lastError;
+        if(le) return rej(Object.assign(new Error('ekstensi Jembatan belum terpasang / mati di profile ini'), {noExt:true}));
+        if(!b) return rej(new Error('ekstensi nggak jawab'));
+        if(!b.ok) return rej(new Error(b.err || 'ekstensi error'));
+        res(b.data);
+      });
+    }catch(e){ rej(Object.assign(new Error('ekstensi Jembatan belum terpasang'), {noExt:true})); }
+  });
+}
+const lebihBaru = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for(let i = 0; i < 3; i++) if((x[i]||0) !== (y[i]||0)) return (x[i]||0) > (y[i]||0); return false; };
+
+function Bo(web){
+  let tokP = null;
+  async function f(path, method, body){
+    const r = await kirim({op:'bo', web:web.id, path, method:method || 'GET', body});
+    if(/\/(login|signin)\b/i.test(r.url || '')) throw new Error(web.mode === 'cookie' ? 'cookie BO habis / salah — tempel ulang' : 'belum login BO di profile Chrome ini (' + web.bo + ')');
+    if(r.status === 404) throw Object.assign(new Error('BO HTTP 404 (' + path + ')'), {s404:true});
+    if(r.status < 200 || r.status >= 300) throw new Error((r.status === 419 ? 'sesi BO habis (419)' : 'BO HTTP ' + r.status) + ' (' + path + ')');
+    return r.text;
+  }
+  const tokDari = d => ((d.querySelector('meta[name="csrf-token"]') || {}).content) || ((d.querySelector('input[name="_token"]') || {}).value) || '';
+  const formSum = async () => {
+    try{ return html(await f('/transactions/transaction')); }
+    catch(e){ if(e.s404) throw new Error('Transaction Summary baru support BO GIGA (/transactions/transaction)'); throw e; }
+  };
+  function token(){
+    if(!tokP){ tokP = formSum().then(d => { const k = tokDari(d); if(!k) throw new Error('token BO nggak ketemu (sesi habis?)'); return k; }); tokP.catch(() => { tokP = null; }); }
+    return tokP;
+  }
+  async function summary(tgl, dari){
+    const d0 = await formSum();
+    const fm = [...d0.forms].find(x => /transaction_ajax/.test(x.getAttribute('action')||'')) || d0.getElementById('searchForm');
+    if(!fm) throw new Error('form Transaction Summary nggak ketemu (sesi BO habis?)');
+    const tok = tokDari(d0), body = new URLSearchParams();
+    [...fm.elements].forEach(el => {
+      if(!el.name || el.disabled) return;
+      const t = (el.type||'').toLowerCase(); if(/^(submit|button|file)$/.test(t)) return;
+      if((t === 'checkbox' || t === 'radio') && !el.checked) return;
+      let v = el.tagName === 'SELECT' ? (([...el.options].find(o => o.selected) || el.options[0] || {}).value || '') : (el.value || '');
+      if(el.name === '_token') v = tok || v;
+      else if(el.name === 'daterange') v = (dari || tgl) + ' 00:00:00 - ' + tgl + ' 23:59:59';
+      else if(el.name === 'status'){ const o = [...el.options].find(o => /^confirm/i.test(o.text.trim())); if(o) v = o.value; }
+      if(!body.has(el.name)) body.append(el.name, v);   // form punya _token dobel
+    });
+    return M.parseSummary(html(await f('/transactions/transaction_ajax', 'POST', body.toString())));
+  }
+  async function creditLog(tgl){
+    const tok = await token();
+    return M.parseCreditLog(await f('/agent_credit_logs', 'POST', new URLSearchParams({_token:tok, date:tgl, date_end:M.stGeser(tgl, 1)}).toString()), tgl);
+  }
+  async function detail(tgl, label){
+    const d0 = html(await f('/transactions/transaction_new_record')), fm = d0.getElementById('searchForm');
+    if(!fm) throw new Error('form Transaction New Record nggak ketemu');
+    const tok = tokDari(d0);
+    const sel = n => fm.querySelector(`[name="${n}"]`);
+    const opt = (n, re) => ([...((sel(n)||{}).options||[])].find(o => re.test(o.text.trim())) || {}).value;
+    const up = s => String(s||'').trim().toUpperCase().replace(/\s+/g,' ');
+    const fmOpt = [...((sel('fund_methods[]')||{}).options||[])].find(o => up(o.value) === up(label));
+    if(!fmOpt) throw new Error('fund method ' + label + ' nggak ada di Transaction New Record');
+    const body = new URLSearchParams();
+    [...fm.elements].forEach(el => {
+      if(!el.name || el.disabled || el.multiple) return;
+      const t = (el.type||'').toLowerCase(); if(/^(submit|button|file|checkbox|radio)$/.test(t)) return;
+      let v = el.tagName === 'SELECT' ? (([...el.options].find(o => o.selected) || el.options[0] || {}).value || '') : (el.value || '');
+      if(el.name === '_token') v = tok || v;
+      else if(el.name === 'daterange') v = tgl + ' 00:00:00 - ' + tgl + ' 23:59:59';
+      else if(el.name === 'recordType') v = opt('recordType', /credit/i) || v;
+      else if(el.name === 'status') v = opt('status', /^confirm/i) || v;
+      else if(el.name === 'form_option') v = 'Search';
+      body.append(el.name, v);
+    });
+    body.append('fund_methods[]', fmOpt.value); body.append('promo_data', '');
+    return M.parseDetail(html(await f('/transactions/transaction_new_record_ajax', 'POST', body.toString())));
+  }
+  async function tes(){ const d = await formSum(); if(!tokDari(d)) throw new Error('halaman BO kebuka tapi nggak ada token — sesi habis?'); return (d.title || '').trim(); }
+  return {summary, creditLog, detail, tes};
+}
+
+// ---------- Google Sheet ----------
+async function bukuGoogle(sid){
+  const r = await kirim({op:'gsheet', sid});
+  if(/accounts\.google\.com|ServiceLogin/i.test(r.url || '')) throw new Error('belum login Google di profile Chrome ini (atau pakai Akun robot / File .xlsx)');
+  if(r.status === 429) throw new Error('Google lagi nolak (terlalu banyak permintaan) — tunggu 1 menit lalu coba lagi');
+  if(r.status === 401 || r.status === 403 || r.status === 404) throw new Error('akun Google di profile ini nggak punya akses ke buku (HTTP ' + r.status + ')');
+  if(r.status < 200 || r.status >= 300) throw new Error('Google Sheet HTTP ' + r.status);
+  if(!r.b64) throw new Error('Google minta login — akun Google di profile ini nggak punya akses ke buku');
+  const bin = atob(r.b64), u8 = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return M.bkWorkbook(u8.buffer);
+}
+let saTok = null;
+async function gapi(url){
+  if(!saTok || saTok.exp < Date.now() + 60e3) saTok = await kirim({op:'saToken'});
+  const r = await kirim({op:'gapi', url, token:saTok.token});
+  let j = null; try{ j = JSON.parse(r.text); }catch(e){}
+  if(r.status < 200 || r.status >= 300) throw new Error((j && j.error && (j.error.message || j.error)) || ('HTTP ' + r.status));
+  return j;
+}
+async function bukuRobot(sid){
+  const api = 'https://sheets.googleapis.com/v4/spreadsheets/' + sid, q = n => "'" + n.replace(/'/g, "''") + "'";
+  let meta;
+  try{ meta = await gapi(api + '?fields=sheets.properties.title'); }
+  catch(e){ throw new Error(/permission|404|not found/i.test(e.message) ? 'buku belum di-share ke ' + ((saTok && saTok.email) || 'email robot') + ' (Bagikan → Viewer)' : e.message); }
+  const judul = (meta.sheets || []).map(x => x.properties.title), cari = n => judul.find(t => t.trim().toUpperCase() === n);
+  const coin = cari('COIN HISTORY'); if(!coin) throw new Error('tab COIN HISTORY nggak ada di buku');
+  const fx = await gapi(api + '/values/' + encodeURIComponent(q(coin) + '!A1:A3') + '?valueRenderOption=FORMULA');
+  const kolA = (fx.values || []).map(r => String(r[0] || '').replace(/^=/, ''));
+  const rumus = {'COIN HISTORY':{A1:kolA[0] || '', A3:kolA[2] || ''}}, note = {'COIN HISTORY':{}};
+  try{
+    const nt = await gapi(api + '?ranges=' + encodeURIComponent(q(coin) + '!A1:Z1') + '&fields=' + encodeURIComponent('sheets.data.rowData.values.note'));
+    (((((nt.sheets || [])[0] || {}).data || [])[0] || {}).rowData || []).forEach((rw, i) => (rw.values || []).forEach((v, c) => {
+      if(v && v.note){ let col = '', n = c + 1; while(n){ col = String.fromCharCode(65 + (n - 1) % 26) + col; n = Math.floor((n - 1) / 26); } note['COIN HISTORY'][col + (i + 1)] = v.note; }
+    }));
+  }catch(e){}
+  let tab = [...new Set([...M.bkRange(rumus['COIN HISTORY'].A3, 'COIN HISTORY'), ...M.bkRange(rumus['COIN HISTORY'].A1, 'COIN HISTORY')].map(x => x.tab).concat('COIN HISTORY'))];
+  if(tab.length < 2) tab = ['COIN HISTORY','WITHDRAW','DANA','SL WD BOT BCA','WITHDRAW BOT','JMPAY','EWALLET','PULSA'];
+  tab = tab.filter(n => !/^(LOGIN|AKUN|NOMOR)/.test(n)).map(cari).filter(Boolean);
+  const v = await gapi(api + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&' + tab.map(n => 'ranges=' + encodeURIComponent(q(n))).join('&'));
+  const tabs = {};
+  (v.valueRanges || []).forEach((x, i) => { tabs[tab[i].trim().toUpperCase()] = (x.values || []).map(r => r.map(c => c == null ? '' : c)); });
+  return {tabs, rumus, note};
+}
+
+G.NET = {EXT_ID, VERSI_EXT_MIN, kirim, lebihBaru, Bo, bukuGoogle, bukuRobot};
+})(globalThis);

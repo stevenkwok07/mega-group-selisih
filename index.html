@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MEGA GROUP SELISIH</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=1.0.0">
+</head>
+<body>
+<div class="bg-grid"></div><div class="bg-glow"></div>
+
+<header class="banner">
+  <div class="banner-in">
+    <div class="tag">◆ BUKU vs BO ◆</div>
+    <h1 class="glitch" data-text="MEGA GROUP SELISIH">MEGA GROUP SELISIH</h1>
+    <div class="sub">CEK BUKU · COIN LOG · DEPOSIT · WITHDRAW · PROMO · REBATE · CREDIT LOG</div>
+  </div>
+  <div class="pill" id="ext-pill">⏳ cek jembatan…</div>
+</header>
+
+<main>
+  <!-- belum ada ekstensi -->
+  <section class="panel warn" id="no-ext" hidden>
+    <h2>🔌 Pasang ekstensi Jembatan dulu</h2>
+    <p>Web ini ngambil data BO &amp; buku lewat ekstensi kecil di Chrome, pakai login profile Chrome ini. Cukup sekali per profile.</p>
+    <ol>
+      <li>Download <a href="https://github.com/stevenkwok07/mega-group-selisih/archive/refs/heads/main.zip" target="_blank" rel="noopener">ZIP repo</a>, ekstrak.</li>
+      <li>Buka <code>chrome://extensions</code> → nyalain <b>Developer mode</b> (kanan atas).</li>
+      <li>Klik <b>Load unpacked</b> → pilih folder <code>ext</code> di hasil ekstrak.</li>
+      <li>Balik ke sini, refresh (F5).</li>
+    </ol>
+    <p class="hint">Folder <code>ext</code> jangan dihapus / dipindah setelah dipasang.</p>
+  </section>
+
+  <div id="app" hidden>
+    <!-- pilih web -->
+    <section class="webs">
+      <div class="chips" id="chips"></div>
+      <button class="btn ghost sm" id="web-tambah" type="button">＋ Tambah web</button>
+      <span class="grow"></span>
+      <button class="btn ghost sm" id="robot-btn" type="button">🔑 Akun robot</button>
+    </section>
+
+    <!-- akun robot (semua web) -->
+    <section class="panel" id="robot" hidden>
+      <h2>🔑 Akun robot Google <small>(service account — buat profile yang nggak login Google)</small></h2>
+      <div class="hint" id="robot-info"></div>
+      <textarea id="robot-json" rows="3" placeholder='Paste isi file kunci .json: {"type": "service_account", "client_email": "…", "private_key": "-----BEGIN PRIVATE KEY-----…"}'></textarea>
+      <div class="row">
+        <button class="btn sm" id="robot-simpan" type="button">💾 Simpan kunci</button>
+        <button class="btn ghost sm" id="robot-hapus" type="button">🗑 Hapus kunci</button>
+        <span class="hint">Kunci disimpan di ekstensi (PC ini aja). Buku harus di-<b>Bagikan</b> ke email robot sebagai <b>Viewer</b>.</span>
+      </div>
+    </section>
+
+    <!-- pengaturan web -->
+    <section class="panel" id="setup">
+      <div class="panel-h">
+        <h2 id="setup-judul">⚙ Pengaturan web</h2>
+        <span class="grow"></span>
+        <button class="btn ghost sm" id="setup-toggle" type="button">▾ Sembunyikan</button>
+      </div>
+      <div id="setup-isi">
+        <div class="form">
+          <label>Nama web<input id="f-nama" placeholder="mis. GIGA 1B"></label>
+          <label class="wide">Link BO<input id="f-bo" placeholder="https://1b.3m-admin.com/transactions/instant_transaction (halaman BO mana aja)"></label>
+          <label class="wide">Link buku (Google Sheet)<input id="f-buku" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+        </div>
+        <div class="opsi">
+          <div>
+            <div class="lbl">Login BO</div>
+            <div class="seg" id="f-mode">
+              <button type="button" data-v="profile">🟢 Profile Chrome ini</button>
+              <button type="button" data-v="cookie">🍪 Cookie tempel (profile lain)</button>
+            </div>
+          </div>
+          <div>
+            <div class="lbl">Baca buku pakai</div>
+            <div class="seg" id="f-sumber">
+              <button type="button" data-v="google">🟢 Login Google profile ini</button>
+              <button type="button" data-v="robot">🔑 Akun robot</button>
+              <button type="button" data-v="file">📂 File .xlsx</button>
+            </div>
+          </div>
+        </div>
+        <div id="cookie-box" hidden>
+          <textarea id="f-cookie" rows="2" placeholder="Paste isi Cookie BO dari profile lain"></textarea>
+          <div class="hint" id="cookie-info"></div>
+          <div class="hint">Di profile yang login BO: buka BO → F12 → <b>Network</b> → klik request apa aja ke BO → Request Headers → copy isi <b>Cookie</b>. Jangan Logout di profile itu (cookie ikut mati). Jangan kasih isi cookie ke siapa pun.</div>
+        </div>
+        <div id="file-box" hidden>
+          <button class="btn ghost sm" id="file-btn" type="button">📂 Pilih file buku .xlsx</button>
+          <input type="file" id="file-in" accept=".xlsx" hidden>
+          <span class="hint" id="file-info">Di Google Sheet: File → Download → Microsoft Excel (.xlsx). File cuma dipakai di tab ini, nggak disimpan.</span>
+        </div>
+        <div class="row">
+          <button class="btn sm" id="f-simpan" type="button">💾 Simpan</button>
+          <button class="btn ghost sm" id="f-tes" type="button">🔌 Tes koneksi</button>
+          <span class="grow"></span>
+          <button class="btn danger sm" id="f-hapus" type="button">🗑 Hapus web</button>
+        </div>
+        <div class="hint" id="f-st"></div>
+      </div>
+    </section>
+
+    <!-- cek buku -->
+    <section class="panel ctrl">
+      <button class="btn ghost sm" id="t-prev" type="button" title="Tanggal sebelumnya">◀</button>
+      <input type="date" id="t-tgl">
+      <button class="btn ghost sm" id="t-next" type="button" title="Tanggal berikutnya">▶</button>
+      <button class="btn ghost sm" id="t-yday" type="button">Kemarin</button>
+      <button class="btn ghost sm" id="t-today" type="button">Hari ini</button>
+      <span class="grow"></span>
+      <button class="btn big" id="go" type="button">⚡ CEK BUKU</button>
+    </section>
+    <div class="status" id="st"></div>
+
+    <section class="grid" id="grid"></section>
+    <section id="hasil"></section>
+  </div>
+</main>
+
+<footer>MEGA GROUP SELISIH · web <span id="v-web"></span> · jembatan <span id="v-ext">-</span></footer>
+<div class="toast" id="toast"></div>
+
+<script src="core.js?v=1.0.0"></script>
+<script src="net.js?v=1.0.0"></script>
+<script src="app.js?v=1.0.0"></script>
+</body>
+</html>
