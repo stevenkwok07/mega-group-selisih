@@ -266,11 +266,94 @@ function parseDetail(doc){
   if(!t) return [];
   const th = [...t.querySelectorAll('thead th')].map(x => x.textContent.trim().toLowerCase());
   const k = (re, def) => { const i = th.findIndex(x => re.test(x)); return i >= 0 ? i : def; };
-  const K = {tid:k(/transaction id/,2), user:k(/^username/,4), bank:k(/bank details/,8), credit:k(/^credit/,12), jam:k(/co[mn]firmed.*time|rejected time/,14)};
+  const K = {tid:k(/transaction id/,2), user:k(/^username/,4), bank:k(/bank details/,8), credit:k(/^credit/,12), jam:k(/co[mn]firmed.*time|rejected time/,14), trx:k(/transaction date/,1)};
   const c = (tr, i) => tr.children[i] ? tr.children[i].textContent.trim().replace(/\s+/g,' ') : '';
+  const wkt = s => (String(s).match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/) || [''])[0];
   return [...t.querySelectorAll('tbody tr')].filter(tr => tr.children.length > 8).map(tr => ({
-    tid:c(tr, K.tid).split(' ')[0], user:c(tr, K.user), amt:Math.round(angka(c(tr, K.credit)) || 0), akun:c(tr, K.bank), jam:c(tr, K.jam)
+    tid:c(tr, K.tid).split(' ')[0], user:c(tr, K.user), amt:Math.round(angka(c(tr, K.credit)) || 0), akun:c(tr, K.bank), jam:c(tr, K.jam),
+    trxT:wkt(c(tr, K.trx)), conf:wkt(c(tr, K.jam))
   })).filter(x => x.user && x.amt > 0);
+}
+
+// ---------- CARI ID SELISIH (v1.1.0) ----------
+// BO ngitung deposit per tanggal CONFIRM. Trx yang dibuat jelang tengah malam & di-confirm lewat 00:00 = "nyebrang":
+//   masuk  = ada di BO tgl D tapi Transaction Date-nya tgl sebelumnya -> buku biasanya udah nyatet di tgl sebelumnya (Buku − BO jadi minus)
+//   keluar = Transaction Date tgl D tapi BO confirm tgl D+1          -> buku nyatet di D, BO baru ngitung besoknya (Buku − BO jadi plus)
+const tglJam = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + ' ' + s.slice(11) : '-';
+// cari user + nominal di buku (semua kolom deposit) di beberapa tanggal -> [{tgl, kunci, tab, row}]
+function bkCariBuku(wb, tglList, user, amt){
+  const out = [], u = String(user).trim().toLowerCase();
+  for(const t of tglList){
+    let B; try{ B = bkBaca(wb, t); }catch(e){ continue; }
+    for(const x of Object.values(B.kol)) for(const y of x.buku) if(y.amt === amt && String(y.user).trim().toLowerCase() === u) out.push({tgl:t, kunci:x.kunci, tab:y.tab, row:y.row});
+  }
+  return out;
+}
+const jarakTeks = (a, b) => {   // levenshtein kecil buat deteksi salah ketik ID
+  a = a.toLowerCase(); b = b.toLowerCase(); if(Math.abs(a.length - b.length) > 2) return 9;
+  const d = Array.from({length:a.length + 1}, (_, i) => [i]); for(let j = 1; j <= b.length; j++) d[0][j] = j;
+  for(let i = 1; i <= a.length; i++) for(let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+};
+// subset trx yang jumlahnya pas sama selisih (trx nyebrang biasanya sedikit)
+function cariSubset(items, target){
+  if(!items.length || items.length > 20) return null;
+  const n = items.length;
+  for(let m = 1; m < (1 << n); m++){
+    let s = 0; for(let i = 0; i < n; i++) if(m & (1 << i)) s += items[i].nilai;
+    if(s === target) return items.filter((_, i) => m & (1 << i));
+  }
+  return null;
+}
+// x = kartu deposit nggak pas · listD = BO tgl D · listD1 = BO tgl D+1 (null kalau D = hari ini) · perId = buku nyatet per ID
+function bkCariSelisih(x, tgl, listD, listD1, wb, perId){
+  const D0 = stGeser(tgl, -1), D1 = stGeser(tgl, 1), temuan = [], s = x.buku - x.bo;
+  const masuk = listD.filter(y => y.trxT && y.trxT.slice(0, 10) < tgl);
+  const keluar = (listD1 || []).filter(y => y.trxT && y.trxT.slice(0, 10) === tgl);
+  const alasanMasuk = y => `Transaction Date ${tglJam(y.trxT)}, confirm BO ${tglJam(y.conf)} → BO hitung tgl ${tgl.slice(8)}, buku catat tgl ${y.trxT.slice(8, 10)}`;
+  const alasanKeluar = y => `Transaction Date ${tglJam(y.trxT)}, confirm BO ${tglJam(y.conf)} → buku catat tgl ${tgl.slice(8)}, BO baru hitung tgl ${y.conf.slice(8, 10)}`;
+  if(perId){
+    // buku per ID: kasih alasan buat tiap baris yang nggak cocok
+    const cc = bkCocok(x.bukuRows, listD);
+    for(const y of cc.boSaja){
+      const k = masuk.find(z => z.tid === y.tid);
+      const bk = bkCariBuku(wb, [D0, tgl, D1], y.user, y.amt).filter(z => !(z.tgl === tgl && z.kunci === x.kunci));
+      let alasan, yakin = true;
+      if(k) alasan = alasanMasuk(k) + (bk.length ? ` (ada di buku tgl ${bk[0].tgl.slice(8)} ${bk[0].tab} baris ${bk[0].row})` : '');
+      else if(bk.length) alasan = bk[0].tgl === tgl ? `di buku masuk kolom ${bk[0].kunci} (${bk[0].tab} baris ${bk[0].row}), bukan ${x.kunci}` : `di buku dicatat tgl ${bk[0].tgl.slice(8)} (${bk[0].kunci} · ${bk[0].tab} baris ${bk[0].row})`;
+      else {
+        const mirip = cc.bukuSaja.find(z => String(z.user).toLowerCase() === y.user.toLowerCase()) || cc.bukuSaja.find(z => z.amt === y.amt && jarakTeks(String(z.user), y.user) <= 2);
+        if(mirip && String(mirip.user).toLowerCase() === y.user.toLowerCase()) alasan = `nominal beda: buku ${stRp(mirip.amt)} (${mirip.tab} baris ${mirip.row}), BO ${stRp(y.amt)}`;
+        else if(mirip){ alasan = `kemungkinan salah ketik ID: buku "${mirip.user}" (${mirip.tab} baris ${mirip.row}), BO "${y.user}"`; yakin = false; }
+        else { alasan = 'nggak ada di buku tgl ' + D0.slice(8) + '–' + D1.slice(8) + ' — belum diinput?'; yakin = false; }
+      }
+      temuan.push({arah:'bo', user:y.user, amt:y.amt, tid:y.tid, akun:y.akun, alasan, yakin, detail:'TID ' + y.tid + ' · confirm ' + tglJam(y.conf)});
+    }
+    let lewat = 0;
+    for(const y of cc.bukuSaja){
+      const k = keluar.find(z => z.user.toLowerCase() === String(y.user).toLowerCase() && z.amt === y.amt);
+      const mirip = cc.boSaja.find(z => z.user.toLowerCase() === String(y.user).toLowerCase()) || cc.boSaja.find(z => z.amt === y.amt && jarakTeks(String(y.user), z.user) <= 2);
+      let alasan, yakin = true;
+      if(k) alasan = alasanKeluar(k);
+      else if(mirip){ lewat += y.amt; continue; }   // udah dijelasin di baris BO-nya
+      else {
+        const lain = listD.find(z => z.user.toLowerCase() === String(y.user).toLowerCase() && z.amt === y.amt);
+        if(lain){ alasan = 'di BO trx ini fund method lain / udah kepasang dobel di buku — cek manual'; yakin = false; }
+        else { alasan = 'nggak ada di BO tgl ' + tgl.slice(8) + (listD1 ? ' / ' + D1.slice(8) : '') + ' (Confirm) — cek ID / nominal / status di BO'; yakin = false; }
+      }
+      temuan.push({arah:'buku', user:y.user, amt:y.amt, tid:k ? k.tid : '', akun:y.akun, alasan, yakin, detail:`${y.tab} baris ${y.row}${y.jam ? ' · ' + y.jam : ''}${y.cs ? ' · ' + y.cs : ''}`, nama:y.nama});
+    }
+    const jelas = lewat + temuan.reduce((t, z) => t + (z.arah === 'buku' ? z.amt : -z.amt), 0);
+    return {perId:true, temuan, selisih:s, sisa:s - jelas, nMasuk:masuk.length, nKeluar:keluar.length};
+  }
+  // buku nyatet total (QRIS / PG): cari kombinasi trx nyebrang yang jumlahnya pas sama selisih
+  const kand = masuk.map(y => ({y, nilai:-y.amt, arah:'masuk'})).concat(keluar.map(y => ({y, nilai:y.amt, arah:'keluar'})));
+  const pas = s ? cariSubset(kand, s) : [];
+  const pakai = pas || kand;
+  for(const k of pakai) temuan.push({arah:k.arah === 'masuk' ? 'bo' : 'buku', user:k.y.user, amt:k.y.amt, tid:k.y.tid, akun:k.y.akun,
+    alasan:(k.arah === 'masuk' ? alasanMasuk(k.y) : alasanKeluar(k.y)), yakin:!!pas, detail:'TID ' + k.y.tid});
+  const jelas = pas ? s : 0;
+  return {perId:false, temuan, selisih:s, sisa:s - jelas, ketemu:!!pas, nMasuk:masuk.length, nKeluar:keluar.length};
 }
 function bkCocok(buku, bo){
   const m = new Map();
@@ -334,5 +417,5 @@ function bkCoinLog(r, cl){
 
 G.MGS = {stHariWIB, stGeser, stJamWIB, slWIB, formatRibuan, stRp, clRp, angka, clAwal, clAkhir, BK_TOL,
   bkSheetId, bkWorkbook, bkRange, bkTgl, bkAngka, bkKunci, bkKunciBO, bkSama, bkBaca, bkTopUp, bkCoinBuku, bkPasangAdj, bkCocok,
-  parseSummary, parseCreditLog, parseDetail, boDari, bkGabung, bkRentangCum, bkCoinLog};
+  parseSummary, parseCreditLog, parseDetail, boDari, bkGabung, bkRentangCum, bkCoinLog, bkCariSelisih, tglJam};
 })(typeof globalThis !== 'undefined' ? globalThis : this);

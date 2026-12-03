@@ -1,7 +1,7 @@
 // MEGA GROUP SELISIH — tampilan + alur Cek Buku
 (function () {
 'use strict';
-const VERSI_WEB = '1.0.0';
+const VERSI_WEB = '1.1.0';
 const M = window.MGS, N = window.NET, $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {stRp, clRp, formatRibuan, clAwal, clAkhir, stHariWIB, stGeser, stJamWIB, BK_TOL} = M;
@@ -148,14 +148,20 @@ async function hitung(){
     status('⏳ Credit Log ' + tgl + '…');
     const cl = await pCl; if(!aktif()) return;
     M.bkCoinLog(r, cl); render();
-    // bank manual yang nggak pas -> cek per ID
-    for(const x of r.dep.filter(x => !x.pas)){
+    // v1.1.0: deposit yang nggak pas -> cari ID + nominal + alasan (Transaction New Record tgl ini & besoknya, barengan)
+    const besok = stGeser(tgl, 1), adaBesok = besok <= stHariWIB(0);
+    for(const x of r.dep.filter(x => !x.pas && (x.fmLabels || []).length && x.bo)){
       if(!aktif()) return;
-      const lbl = (x.fmLabels || []).find(l => /^(bank|e-?wallet|pulsa) \//i.test(l) && !/qris/i.test(l));
-      if(!lbl || x.bukuRows.length > 300) continue;
-      status('⏳ ' + x.kunci + ' nggak pas — cek per ID di Transaction New Record…');
-      try{ Object.assign(x, M.bkCocok(x.bukuRows, await bo.detail(tgl, lbl))); }catch(e){ x.err = e.message; }
-      render();
+      const perId = (x.fmLabels || []).some(l => /^(bank|e-?wallet|pulsa) \//i.test(l) && !/qris/i.test(l)) && x.bukuRows.length > 0;
+      x.cariJalan = true; render();
+      status('⏳ ' + x.kunci + ' nggak pas — cari ID selisih di Transaction New Record ' + tgl + (adaBesok ? ' & ' + besok : '') + '…');
+      try{
+        const tarik = t => Promise.all(x.fmLabels.map(l => bo.detail(t, l))).then(a => a.flat());
+        const [lD, lD1] = await Promise.all([tarik(tgl), adaBesok ? tarik(besok) : Promise.resolve(null)]);
+        if(!aktif()) return;
+        x.cari = M.bkCariSelisih(x, tgl, lD, lD1, wb, perId);
+      }catch(e){ x.err = e.message; }
+      x.cariJalan = false; render();
     }
     if(!aktif()) return;
     const nOk = r.dep.filter(x => x.pas).length, cek = [r.cb.log && ['COIN vs Coin Log', r.cb.pas], r.coinH && ['coin harian', r.coinH.pas], r.wd && ['WD', r.wd.pas], r.promo && ['promo', r.promo.pas], r.rebate && ['rebate', r.rebate.pas], r.coin && ['coin', !r.coin.aneh.length]].filter(Boolean);
@@ -229,11 +235,24 @@ function render(){
   if(semuaPas) out += `<div class="banner-ok">✓ Semua pas — buku ${esc(r.tgl)} sama dengan BO.</div>`;
   const baris = [];
   salah.forEach(x => {
-    if(x.err){ out += `<div class="hint" style="color:var(--bad);margin-top:10px">⚠ ${esc(x.kunci)}: cek ID gagal — ${esc(x.err)}</div>`; return; }
-    if(!x.bukuSaja){ out += `<div class="hint" style="margin-top:10px">${esc(x.kunci)}: buku nyatet total (bukan per ID) — selisih ${sgn(x.buku - x.bo)}, cek manual.</div>`; return; }
-    x.bukuSaja.forEach(y => baris.push([x.kunci, '<span class="k" style="color:var(--bad)">Ada di buku · BO nggak</span>', y.user, y.amt, `${esc(y.tab)} baris ${y.row}${y.jam ? ' · ' + esc(y.jam) : ''}${y.cs ? ' · ' + esc(y.cs) : ''}`, y.akun || '', y.nama]));
-    x.boSaja.forEach(y => baris.push([x.kunci, '<span class="k" style="color:var(--warn)">Ada di BO · buku nggak</span>', y.user, y.amt, 'TID ' + esc(y.tid) + (y.jam ? ' · ' + esc(y.jam) : ''), y.akun, '']));
-    if(!x.bukuSaja.length && !x.boSaja.length) out += `<div class="hint" style="margin-top:10px">${esc(x.kunci)}: semua ID + nominal cocok, tapi total beda — cek nominal salah kolom.</div>`;
+    if(x.err){ out += `<div class="hint" style="color:var(--bad);margin-top:10px">⚠ ${esc(x.kunci)}: cari ID gagal — ${esc(x.err)}</div>`; return; }
+    if(x.cariJalan){ out += `<div class="hint" style="margin-top:10px">⏳ ${esc(x.kunci)}: nyari ID selisih…</div>`; return; }
+    const c = x.cari;
+    if(!c){ if(!x.bo) out += `<div class="hint" style="margin-top:10px">${esc(x.kunci)}: nggak ada di BO — selisih ${sgn(x.buku - x.bo)}, cek kolom buku.</div>`; return; }
+    // ringkasan per kartu
+    const jelas = c.temuan.filter(z => z.yakin);
+    const ringkas = jelas.map(z => `<b>${esc(z.user)} ${stRp(z.amt)}</b>`).join(', ');
+    if(!c.perId){
+      out += c.ketemu
+        ? `<div class="banner-ok" style="color:var(--warn);border-color:rgba(251,191,36,.55);background:rgba(120,80,0,.18)">🔎 ${esc(x.kunci)} selisih ${sgn(c.selisih)} ketemu: ${ringkas} — trx nyebrang tengah malam (BO hitung per tanggal confirm).</div>`
+        : `<div class="hint" style="margin-top:10px;color:var(--bad)">🔎 ${esc(x.kunci)} selisih ${sgn(c.selisih)}: ${c.temuan.length ? 'trx nyebrang tengah malam nggak ada yang jumlahnya pas — di tabel cuma kandidat.' : 'nggak ada trx nyebrang tengah malam.'} Buku nyatet total (bukan per ID) → kemungkinan salah input total di buku, cek manual.</div>`;
+    } else {
+      out += `<div class="hint" style="margin-top:10px">🔎 ${esc(x.kunci)} selisih ${sgn(c.selisih)}: ${c.temuan.length} baris beda${Math.round(c.sisa) ? ' · sisa belum kejelasin ' + sgn(c.sisa) : ' · semua kejelasin'}.</div>`;
+      if(!c.temuan.length) out += `<div class="hint">${esc(x.kunci)}: semua ID + nominal cocok, tapi total beda — cek nominal salah kolom.</div>`;
+    }
+    c.temuan.forEach(z => baris.push([x.kunci,
+      `<span class="k" style="color:${z.arah === 'bo' ? 'var(--warn)' : 'var(--bad)'}">${z.arah === 'bo' ? 'Ada di BO · buku nggak' : 'Ada di buku · BO nggak'}${z.yakin ? '' : ' <small style="display:inline;color:var(--dim)">(kandidat)</small>'}</span><br><small style="color:var(--tx)">${esc(z.alasan)}</small>`,
+      z.user, z.amt, esc(z.detail || ''), z.akun || '', z.nama || '', z.alasan]));
   });
   if(r.coinH && (!r.coinH.pas || (cb && cb.log && !cb.pas))){
     const pas = r.coin ? M.bkPasangAdj(r.coinH.upcut, r.coin.cl) : null;
@@ -247,7 +266,7 @@ function render(){
     <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Bagian</th><th>Keterangan</th><th>ID Member</th><th style="text-align:right">Nominal</th><th>Detail</th><th>Rekening</th><th>Nama / Info</th></tr></thead><tbody>`
     + baris.map((x,i) => `<tr><td>${i+1}</td><td>${esc(x[0])}</td><td>${x[1]}</td><td class="m">${esc(x[2]||'-')}</td><td class="n">${stRp(x[3])}</td><td class="m" style="font-size:11px">${x[4]}</td><td class="m" style="font-size:11px;color:var(--dim)">${esc(x[5]||'-')}</td><td style="font-size:12px;color:var(--dim)">${esc(x[6]||'-')}</td></tr>`).join('')
     + '</tbody></table></div>';
-    r.salin = baris.map(x => [x[0], x[2], x[3], x[1].replace(/<br>/g,' ').replace(/<[^>]+>/g,''), x[4].replace(/<[^>]+>/g,'')].join('\t')).join('\n');
+    r.salin = baris.map(x => [x[0], x[2] || '-', stRp(x[3]), x[7] || x[1].replace(/<br>/g,' · ').replace(/<[^>]+>/g,''), x[4].replace(/<[^>]+>/g,'')].join('\t')).join('\n');
   } else r.salin = '';
   const luar = r.dep.flatMap(x => x.luar.map(y => Object.assign({k:x.kunci}, y)));
   if(luar.length) out += `<div class="hint" style="margin-top:12px">ℹ Baris buku tanpa User ID (nggak dihitung): ` + luar.map(y => `${esc(y.k)} · ${esc(y.tab)} baris ${y.row} · ${esc(y.nama || '-')} · Rp ${stRp(y.amt)}`).join(' · ') + '</div>';
