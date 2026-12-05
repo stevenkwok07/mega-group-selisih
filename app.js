@@ -1,7 +1,7 @@
 // MEGA GROUP SELISIH — tampilan + alur Cek Buku
 (function () {
 'use strict';
-const VERSI_WEB = '1.3.4';
+const VERSI_WEB = '1.3.5';
 const M = window.MGS, N = window.NET, $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {stRp, clRp, formatRibuan, clAwal, clAkhir, stHariWIB, stGeser, stJamWIB, BK_TOL} = M;
@@ -246,6 +246,7 @@ function render(){
   const salah = r.dep.filter(x => !x.pas);
   const semuaPas = !salah.length && (!cb || cb.nunggu || !cb.log || cb.pas) && (!r.coinH || r.coinH.pas) && (!r.wd || r.wd.pas) && (!r.promo || r.promo.pas) && (!r.rebate || r.rebate.pas) && (!r.reff || r.reff.pas) && (!r.coin || !r.coin.aneh.length);
   let out = '';
+  const tw = r.tidWd;
   if(cb && !cb.nunggu && cb.log) out += cb.pas
     ? `<div class="banner-ok">✅ COIN buku ${esc(r.tgl)} = Coin Log (${clRp(cb.log.akhir)})</div>`
     : `<div class="banner-bad">❌ COIN buku ${esc(r.tgl)} beda sama Coin Log: selisih ${sgn(Math.round(cb.selisih))}${Math.abs(cb.baru) > BK_TOL ? ' (baru di tanggal ini ' + sgn(Math.round(cb.baru)) + ')' : ' (bawaan hari sebelumnya)'}</div>`;
@@ -279,7 +280,6 @@ function render(){
     if(pas && pas.cocok) out += `<div class="hint" style="margin-top:10px">✓ ${pas.cocok} UP / CUT CREDIT buku cocok sama Manual Adjustment (Transaction New Record) / Credit Log (ID / nominal) — nggak masuk tabel.</div>`;
   }
   // v1.3.4: TID WD BO vs Coin Log
-  const tw = r.tidWd;
   if(tw){
     tw.boSaja.forEach(y => baris.push(['WD', `<span class="k" style="color:var(--warn)">WD confirm di BO · Coin Log tgl ini nggak ada</span><br><small style="color:var(--tx)">${y.clLuar ? 'coin masuk Coin Log ' + esc(y.clLuar.t) + ' (di luar ' + esc(clAwal(r.tgl).slice(5)) + ' – ' + esc(clAkhir(r.tgl).slice(5)) + ')' : 'TID nggak ketemu di Coin Log tgl ini / besok'}${y.refund ? ' · WD ini di-adjust balik' : ''}</small>`,
       y.user, y.debit, 'TID ' + esc(y.tid) + ' · confirm ' + esc(y.conf), esc(y.fm), '', (y.clLuar ? 'Coin Log ' + y.clLuar.t : 'nggak ada di Coin Log') + ' · confirm BO ' + y.conf]));
