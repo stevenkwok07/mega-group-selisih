@@ -188,10 +188,10 @@ function bkBaca(wb, tgl){
       for(let c = g.c1; c <= g.c2; c++){
         const v = Math.round(bkAngka(r[c])); if(!v) continue;
         tot.bank += v; kumul(tgl, 'bank', v);
-        const L = label[c], x = kol[L.kunci] || (kol[L.kunci] = {kunci:L.kunci, dep:0, wd:0, buku:[], luar:[], akun:new Set(), tab:new Set()});
+        const L = label[c], x = kol[L.kunci] || (kol[L.kunci] = {kunci:L.kunci, dep:0, wd:0, wdRows:[], buku:[], luar:[], akun:new Set(), tab:new Set()});
         x.tab.add(g.tab); if(L.akun) x.akun.add(L.akun);
         const it = Object.assign({amt:Math.abs(v), akun:L.akun}, base);
-        if(v < 0){ x.wd += -v; continue; }
+        if(v < 0){ x.wd += -v; x.wdRows.push(it); continue; }
         if(user){ x.dep += v; x.buku.push(it); } else x.luar.push(it);
       }
     }
