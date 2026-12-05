@@ -119,8 +119,70 @@ function Bo(web){
     hasil.adj = (adj || []).filter(y => /adjust/i.test(y.fm) && (y.debit || y.credit));   // v1.3.3: buat cocokin UP / CUT buku
     return hasil;
   }
+  // v1.4.0 (WDM v2.70 / v2.74): Transaction New Record · Confirm · Fund Method ALL, ditarik per jam (24 potong, 8 barengan), dibaca regex.
+  // debit = true -> cuma Debit (WD), false -> semua jenis (Coin Log vs BO per TID)
+  let formNRP = null;
+  function formNR(){
+    if(!formNRP){
+      formNRP = f('/transactions/transaction_new_record').then(t => {
+        const d = html(t), fm = d.getElementById('searchForm');
+        if(!fm) throw new Error('form Transaction New Record nggak ketemu');
+        const opsi = n => [...((fm.querySelector(`[name="${n}"]`)||{}).options||[])];
+        const debit = opsi('recordType').find(o => /debit/i.test(o.text)), confirm = opsi('status').find(o => /^confirm/i.test(o.text.trim()));
+        const fmAll = opsi('fund_methods[]').find(o => /^all$/i.test(o.text.trim()) || o.value === 'all');
+        if(!confirm) throw new Error('filter Confirm di BO nggak kebaca');
+        const pairs = [];
+        [...fm.elements].forEach(el => {
+          if(!el.name || el.disabled || el.multiple) return;
+          const ty = (el.type||'').toLowerCase(); if(/^(submit|button|file|checkbox|radio)$/.test(ty)) return;
+          pairs.push([el.name, el.tagName === 'SELECT' ? (([...el.options].find(o => o.selected) || el.options[0] || {}).value || '') : (el.value || '')]);
+        });
+        return {pairs, tok:tokDari(d), debit:debit ? debit.value : '', confirm:confirm.value, fmAll:fmAll ? fmAll.value : 'all'};
+      });
+      formNRP.catch(() => { formNRP = null; });
+    }
+    return formNRP;
+  }
+  async function nrJam(tgl, debit){
+    const F = await formNR();
+    if(debit && !F.debit) throw new Error('filter Debit di BO nggak kebaca');
+    const [y, m, d] = tgl.split('-').map(Number), a0 = Date.UTC(y, m - 1, d) - 7 * 3600e3;
+    const jam = []; for(let h = 0; h < 24; h++) if(a0 + h * 3600e3 <= Date.now()) jam.push(a0 + h * 3600e3);
+    const out = []; let i = 0, gagal = '';
+    const kerja = async () => {
+      while(i < jam.length && !gagal){
+        const a = jam[i++], body = new URLSearchParams();
+        F.pairs.forEach(([k, v]) => {
+          if(k === '_token') v = F.tok || v;
+          else if(k === 'daterange') v = M.slWIB(a) + ' - ' + M.slWIB(a + 3600e3 - 1000);
+          else if(k === 'recordType' && debit) v = F.debit;
+          else if(k === 'status') v = F.confirm;
+          else if(k === 'form_option') v = 'Search';
+          body.append(k, v);
+        });
+        body.append('fund_methods[]', F.fmAll); body.append('promo_data', '');
+        try{ out.push(...M.parseNRJam(await f('/transactions/transaction_new_record_ajax', 'POST', body.toString()))); }
+        catch(e){ gagal = gagal || e.message; }
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(8, jam.length)}, kerja));
+    if(gagal) throw new Error(gagal);
+    return out;
+  }
+  // WD Confirm per ID (Debit) -> [{tid, user, amt, fm, trxT, conf, jam, pg}]
+  async function wdBO(tgl){
+    const lihat = new Set();
+    return (await nrJam(tgl, true)).filter(x => x.user && x.debit).map(x => ({tid:x.tid, user:x.user, amt:x.debit, fm:x.fm, trxT:x.trxT, conf:x.conf, jam:x.conf, pg:x.pg}))
+      .filter(x => { const k = x.tid ? x.tid : x.user + '|' + x.amt + '|' + x.jam; if(lihat.has(k)) return false; lihat.add(k); return true; });   // baris dobel di batas jam
+  }
+  // semua jenis (Coin Log vs BO per TID) -> [{tid, user, debit, credit, fm, conf}]
+  async function nrSemua(tgl){
+    const lihat = new Set();
+    return (await nrJam(tgl, false)).filter(x => x.tid && (x.debit || x.credit)).map(x => ({tid:x.tid, user:x.user, debit:x.debit, credit:x.credit, fm:x.fm, conf:x.conf}))
+      .filter(x => { const k = x.tid.toLowerCase(); if(lihat.has(k)) return false; lihat.add(k); return true; });
+  }
   async function tes(){ const d = await formSum(); if(!tokDari(d)) throw new Error('halaman BO kebuka tapi nggak ada token — sesi habis?'); return (d.title || '').trim(); }
-  return {summary, creditLog, detail, wdAdjust, tes};
+  return {summary, creditLog, detail, wdAdjust, wdBO, nrSemua, tes};
 }
 
 // ---------- Google Sheet ----------
