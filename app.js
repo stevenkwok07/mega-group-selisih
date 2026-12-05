@@ -1,7 +1,7 @@
 // MEGA GROUP SELISIH — tampilan + alur Cek Buku
 (function () {
 'use strict';
-const VERSI_WEB = '1.3.0';
+const VERSI_WEB = '1.3.1';
 const M = window.MGS, N = window.NET, $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {stRp, clRp, formatRibuan, clAwal, clAkhir, stHariWIB, stGeser, stJamWIB, BK_TOL} = M;
@@ -171,7 +171,7 @@ async function hitung(){
       x.cariJalan = false; render();
     }
     if(!aktif()) return;
-    const nOk = r.dep.filter(x => x.pas).length, cek = [r.cb.log && ['COIN vs Coin Log', r.cb.pas], r.coinH && ['coin harian', r.coinH.pas], r.wd && ['WD', r.wd.pas], r.promo && ['promo', r.promo.pas], r.rebate && ['rebate', r.rebate.pas], r.coin && ['coin', !r.coin.aneh.length]].filter(Boolean);
+    const nOk = r.dep.filter(x => x.pas).length, cek = [r.cb.log && ['COIN vs Coin Log', r.cb.pas], r.coinH && ['coin harian', r.coinH.pas], r.wd && ['WD', r.wd.pas], r.promo && ['promo', r.promo.pas], r.rebate && ['rebate', r.rebate.pas], r.reff && ['reff', r.reff.pas], r.coin && ['coin', !r.coin.aneh.length]].filter(Boolean);
     status('✓ ' + (w.nama || '') + ' · ' + tgl + ' · ' + cek.map(([a,b]) => a + (b ? ' ✓' : ' ✗')).join(' · ') + ' · deposit ' + nOk + '/' + r.dep.length + ' pas · ' + ((Date.now()-t0)/1000).toFixed(1) + ' dtk');
   }catch(e){
     if(!aktif()) return;
@@ -223,10 +223,12 @@ function render(){
     + (wa && wa.pairs.length > wa.pakai.length ? `<div class="hint">✓ ${wa.pairs.length - wa.pakai.length} refund WD udah dicatat di UP / CUT CREDIT buku — dihitung normal.</div>` : '')
     + (r.wd.per.length ? `<div class="hint">Buku: ${r.wd.per.map(y => esc(y.kunci) + ' ' + stRp(y.wd)).join(' · ')}</div>` : '')
     + (r.wd.tanpaAdj ? `<div class="hint">Adj Withdraw ${stRp(r.wd.adj)} nggak ada di tab WITHDRAW (biasanya tarik WD pending, dicatat di UP / CUT CREDIT) — dicek di kartu Coin.</div>` : ''));
-  if(r.promo) html += kartu('🎁 Promotion', 'buku: ALL PROMOTION + ALL BONUS (UP / CUT CREDIT) · BO: Total Promotion − Cancel',
+  if(r.promo) html += kartu('🎁 Promotion', 'buku: PROMOTION + BONUS yang dikasih (CUT −) di UP / CUT CREDIT · BO: Total Promotion − Cancel',
     [['BO Total Promotion', stRp(r.promo.bo)], ['− Cancel Promotion', stRp(r.promo.cancel), 1], ['Buku', r.promo.ada ? stRp(r.promo.buku) : '<span style="color:var(--bad)">nggak ada barisnya</span>'], ['Selisih (Buku − BO)', sgn(r.promo.buku - (r.promo.bo - r.promo.cancel)), 1]], r.promo.pas);
   if(r.rebate) html += kartu('♻ Rebate', 'buku: baris REBATE (UP / CUT CREDIT) · BO: Total Commission Rebate',
     [['BO Commission Rebate', clRp(r.rebate.bo)], ['Buku', r.rebate.ada ? stRp(r.rebate.buku) : '<span style="color:var(--bad)">nggak ada barisnya</span>'], ['Selisih (Buku − BO)', sgn(Math.round(r.rebate.buku - r.rebate.bo)), 1]], r.rebate.pas);
+  if(r.reff) html += kartu('🤝 Reff Comm', 'buku: baris BONUS REFFERAL (UP / CUT CREDIT) · BO: Total Reff Comm',
+    [['BO Reff Comm', clRp(r.reff.bo)], ['Buku', r.reff.ada ? stRp(r.reff.buku) : '<span style="color:var(--bad)">nggak ada barisnya</span>'], ['Selisih (Buku − BO)', sgn(Math.round(r.reff.buku - r.reff.bo)), 1]], r.reff.pas);
   if(r.coinH) html += kartu('📊 Coin harian', 'rumus coin buku (UP / CUT − kolom bank) tanggal ini vs BO Transaction Summary',
     [['Buku (coin ±)', sgn(Math.round(r.coinH.buku))], ['BO (coin ±)', sgn(Math.round(r.coinH.bo))], ['Selisih (Buku − BO)', sgn(Math.round(r.coinH.selisih)), 1],
      ['UP / CUT lain buku', sgn(r.coinH.adjBuku), 1], ['Adj Deposit BO', sgn(Math.round(r.coinH.adjBO)), 1]].concat(r.coinH.lain ? [['Winlose / Reff / Bonus Credit BO', stRp(r.coinH.lain), 1]] : [])
@@ -239,7 +241,7 @@ function render(){
   g.innerHTML = html;
   // ---- rincian ----
   const salah = r.dep.filter(x => !x.pas);
-  const semuaPas = !salah.length && (!cb || cb.nunggu || !cb.log || cb.pas) && (!r.coinH || r.coinH.pas) && (!r.wd || r.wd.pas) && (!r.promo || r.promo.pas) && (!r.rebate || r.rebate.pas) && (!r.coin || !r.coin.aneh.length);
+  const semuaPas = !salah.length && (!cb || cb.nunggu || !cb.log || cb.pas) && (!r.coinH || r.coinH.pas) && (!r.wd || r.wd.pas) && (!r.promo || r.promo.pas) && (!r.rebate || r.rebate.pas) && (!r.reff || r.reff.pas) && (!r.coin || !r.coin.aneh.length);
   let out = '';
   if(cb && !cb.nunggu && cb.log) out += cb.pas
     ? `<div class="banner-ok">✅ COIN buku ${esc(r.tgl)} = Coin Log (${clRp(cb.log.akhir)})</div>`

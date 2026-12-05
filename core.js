@@ -19,7 +19,7 @@ const clAwal = t => t + ' 01:00:00', clAkhir = t => stGeser(t, 1) + ' 00:59:59';
 const BK_BLN = {jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,agt:8,aug:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12};
 const BK_ALIAS = {'QRIS HOKI':'QRISHOKI','QHOKI':'QRISHOKI','QRIS ANDA':'QRISANDA','ANDAPAY':'QRISANDA','ABCFASTPAY':'ABCFASTPY','ABC':'ABCFASTPY','OASIS':'OASISPAY','QRIS MVP':'NETZPAY','TSEL':'TELKOMSEL','CIMB':'CIMB NIAGA'};
 // credit log yang udah ketutup buku / Transaction Summary (di luar ini + ada ID = calon selisih coin)
-const BK_CL_BIASA = /^(deposit|qrishoki withdraw confirmed|promotion|reach to|cashrebate|adjustment deposit|adjustment withdraw(al)?|withdraw)$/i;
+const BK_CL_BIASA = /^(deposit|qrishoki withdraw confirmed|promotion|reach to|cashrebate|refcomm|adjustment deposit|adjustment withdraw(al)?|withdraw)$/i;
 const BK_CL_ADJ = /^(adjustment deposit|adjustment withdraw(al)?|withdraw)$/i;
 const BK_TOL = 5;   // toleransi pembulatan coin (rebate BO pakai sen, buku dibulatkan)
 
@@ -155,7 +155,7 @@ function bkBaca(wb, tgl){
     if(!dt) return; const s = cum.semua[dt] || (cum.semua[dt] = {A:0, bank:0}); s[k] += v;
     if(dt < batas || dt > stHariWIB(0)) return; const h = cum.hari[dt] || (cum.hari[dt] = {A:0, bank:0}); h[k] += v;
   };
-  let promo = null, rebate = null;
+  let promo = null, rebate = null, reff = null;
   for(const g of rg){
     const rows = T[g.tab]; if(!rows) continue;
     const hi = Math.max(0, g.r1 - 1), H = (rows[hi] || []).map(bkUp);
@@ -204,13 +204,17 @@ function bkBaca(wb, tgl){
       if(v === kolBank) continue;
       const teks = r.map(bkUp).join(' | '), user = String(r[cU]||'').trim();
       const it = {tab:g.tab, row:i+1, amt:v, user, teks:r.filter(x => String(x).trim()).slice(1).map(x => String(x)).filter(x => !/^\d+(\.\d+)?$/.test(x)).join(' · ').slice(0, 120)};
-      if(/PROMOTION|PROMO\b|BONUS/.test(teks) && !/REBATE/.test(teks)) promo = {amt:(promo ? promo.amt : 0) + v, rows:[...(promo ? promo.rows : []), it]};
-      else if(/REBATE/.test(teks)) rebate = {amt:(rebate ? rebate.amt : 0) + v, rows:[...(rebate ? rebate.rows : []), it]};
+      // v1.3.1: BONUS REFFERAL = Reff Comm BO (bukan promo); BONUS yang di-UP (+, ditarik balik: rek nggak valid / pelanggaran)
+      // = Adjustment di BO (bukan promo) -> masuk UP / CUT biar dicocokkan ke Credit Log Adjustment.
+      const tambah = (o, y) => ({amt:(o ? o.amt : 0) + v, rows:[...(o ? o.rows : []), y]});
+      if(/REBATE/.test(teks)) rebate = tambah(rebate, it);
+      else if(/REF+E?RR?AL|REFF\b|REFCOMM/.test(teks)) reff = tambah(reff, it);
+      else if(/PROMOTION|PROMO\b/.test(teks) || (/BONUS/.test(teks) && v < 0)) promo = tambah(promo, it);
       else upcut.push(it);
     }
   }
   Object.values(kol).forEach(x => { x.akun = [...x.akun].join(' / '); x.tab = [...x.tab].join(', '); });
-  return {kol, upcut, promo, rebate, info, tot, cum, coin:bkCoinBuku(coin, rA3, cum.semua, tgl, (wb.note || {})['COIN HISTORY'] || {})};
+  return {kol, upcut, promo, rebate, reff, info, tot, cum, coin:bkCoinBuku(coin, rA3, cum.semua, tgl, (wb.note || {})['COIN HISTORY'] || {})};
 }
 // note di sel coin awal (E1) = catatan TOP UP, mis. "01/12 - 200JT / JUL"
 function bkTopUp(teks, tgl){
@@ -447,6 +451,7 @@ function bkGabung(B, sum, tgl){
   r.wd = {buku:wdB, bo:Math.round(T.wd), adj:Math.round(T.adjWd), per}; r.wd.pas = r.wd.buku === r.wd.bo + r.wd.adj || (r.wd.adj > 0 && r.wd.buku === r.wd.bo);
   r.wd.tanpaAdj = r.wd.adj > 0 && r.wd.buku === r.wd.bo;
   r.promo = {ada:!!B.promo, buku:B.promo ? Math.abs(B.promo.amt) : 0, bo:Math.round(T.promo), cancel:Math.round(T.cancel)}; r.promo.pas = r.promo.buku === r.promo.bo - r.promo.cancel;
+  r.reff = {ada:!!B.reff, buku:B.reff ? Math.abs(B.reff.amt) : 0, bo:T.reff}; r.reff.pas = Math.abs(r.reff.buku - r.reff.bo) <= BK_TOL;
   r.rebate = {ada:!!B.rebate, buku:B.rebate ? Math.abs(B.rebate.amt) : 0, bo:T.rebate}; r.rebate.pas = Math.abs(r.rebate.buku - r.rebate.bo) < 1;
   const bukuD = B.tot.A - B.tot.bank, boD = boDari(T), adjBuku = B.upcut.reduce((s, x) => s + x.amt, 0);
   r.coinH = {buku:bukuD, bo:boD, selisih:bukuD - boD, adjBuku, adjBO:-(T.adjDep), lain:T.winlose + T.reff + T.bonus, upcut:B.upcut};
@@ -454,6 +459,7 @@ function bkGabung(B, sum, tgl){
   r.coinH.pas = r.coinH.harian;
   if(!r.promo.bo && !r.promo.ada) r.promo = null;
   if(!r.rebate.bo && !r.rebate.ada) r.rebate = null;
+  if(!r.reff.bo && !r.reff.ada) r.reff = null;
   return r;
 }
 // rentang kumulatif yang perlu ditarik kalau coin harian beda
