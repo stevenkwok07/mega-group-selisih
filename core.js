@@ -272,18 +272,20 @@ function parseSummary(doc){
 }
 // Credit Logs 1 hari buku (tgl 01:00:00 – besoknya 00:59:59), regex (sehari bisa 20 rb baris)
 function parseCreditLog(s, tgl){
-  const out = [], a = clAwal(tgl), z = clAkhir(tgl);
+  const out = [], luar = [], a = clAwal(tgl), z = clAkhir(tgl);
   let saldo = null;
   for(const m of s.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)){
     const c = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(x => x[1].replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim());
-    if(c.length < 8 || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(c[1]) || c[1] < a || c[1] > z) continue;
+    if(c.length < 8 || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(c[1])) continue;
+    // v1.3.4: WD di luar window disimpen buat dicocokkan ke TID BO (WD confirm tgl ini, coin masuk tgl lain)
+    if(c[1] < a || c[1] > z){ if(c[2] && /withdraw/i.test(c[3])) luar.push({t:c[1], tid:c[2], tipe:c[3], amt:Math.round(angka(c[4]) || angka(c[5]) || 0)}); continue; }
     const deb = angka(c[4]) || 0, kre = angka(c[5]) || 0, bal = angka(c[6]) || 0;
     if(!saldo) saldo = {akhir:bal, tAkhir:c[1], deb:0, kre:0, n:0};
     saldo.awal = bal + deb - kre; saldo.tAwal = c[1]; saldo.deb += deb; saldo.kre += kre; saldo.n++;
     if(!c[2]) continue;
     out.push({t:c[1], tid:c[2], tipe:c[3], amt:Math.round(deb || kre), arah:deb ? 'Debit' : 'Credit', by:c[7], biasa:BK_CL_BIASA.test(c[3])});
   }
-  return {rows:out, saldo, a, z, jalan:z > slWIB(Date.now())};
+  return {rows:out, luar, saldo, a, z, jalan:z > slWIB(Date.now())};
 }
 function parseDetail(doc){
   const t = [...doc.querySelectorAll('table')].sort((a,b) => b.querySelectorAll('tr').length - a.querySelectorAll('tr').length)[0];
@@ -431,6 +433,17 @@ function bkCariSelisih(x, tgl, listD, listD1, wb, perId){
   const jelas = pas ? s : 0;
   return {perId:false, temuan, selisih:s, sisa:s - jelas, ketemu:!!pas, nMasuk:masuk.length, nKeluar:keluar.length};
 }
+// v1.3.4: TID WD BO (Transaction New Record, tanggal confirm) vs TID WD Coin Log (window tgl 01:00 – besok 00:59).
+// Beda = WD yang coin-nya masuk Coin Log di tanggal lain -> bikin COIN buku vs Coin Log selisih.
+function bkCekTidWd(cl, wdBO, refundTid){
+  const wd = (wdBO || []).filter(y => !/adjust/i.test(y.fm) && y.debit && y.tid);
+  const clWd = (cl.rows || []).filter(x => /withdraw/i.test(x.tipe));
+  const diCL = new Set(clWd.map(x => x.tid)), diBO = new Set(wd.map(x => x.tid)), luar = new Map((cl.luar || []).map(x => [x.tid, x]));
+  const boSaja = wd.filter(y => !diCL.has(y.tid)).map(y => Object.assign({clLuar:luar.get(y.tid) || null, refund:!!(refundTid && refundTid.has(y.tid))}, y));
+  const clSaja = clWd.filter(x => !diBO.has(x.tid));
+  const jml = (l, k) => l.reduce((t, x) => t + x[k], 0);
+  return {boSaja, clSaja, nBO:wd.length, nCL:clWd.length, efek:jml(clSaja, 'amt') - jml(boSaja, 'debit')};
+}
 function bkCocok(buku, bo){
   const m = new Map();
   bo.forEach(b => { const k = b.user.toLowerCase() + '|' + b.amt; (m.get(k) || m.set(k, []).get(k)).push(b); });
@@ -481,7 +494,7 @@ function bkRentangCum(B, tgl){
 function bkCoinLog(r, cl){
   r.cb.nunggu = false;
   if(cl instanceof Error){ r.coinErr = 'Credit Log gagal: ' + cl.message; r.cb.err = r.coinErr; return; }
-  r.coin = {cl:cl.rows, aneh:cl.rows.filter(x => !x.biasa), buku:r.coinH ? r.coinH.upcut : []};
+  r.coin = {cl:cl.rows, raw:cl, aneh:cl.rows.filter(x => !x.biasa), buku:r.coinH ? r.coinH.upcut : []};
   const cb = r.cb, k = cb.buku, s = cl.saldo;
   Object.assign(cb, {a:cl.a, z:cl.z, jalan:cl.jalan, log:s});
   if(s){
@@ -495,5 +508,5 @@ function bkCoinLog(r, cl){
 
 G.MGS = {stHariWIB, stGeser, stJamWIB, slWIB, formatRibuan, stRp, clRp, angka, clAwal, clAkhir, BK_TOL,
   bkSheetId, bkTabTrx, bkKolAkhir, bkWorkbook, bkRange, bkTgl, bkAngka, bkKunci, bkKunciBO, bkSama, bkBaca, bkTopUp, bkCoinBuku, bkPasangAdj, bkCocok,
-  parseSummary, parseCreditLog, parseDetail, parseNR, bkWdAdjust, bkWdPakaiAdjust, boDari, bkGabung, bkRentangCum, bkCoinLog, bkCariSelisih, tglJam};
+  parseSummary, parseCreditLog, bkCekTidWd, parseDetail, parseNR, bkWdAdjust, bkWdPakaiAdjust, boDari, bkGabung, bkRentangCum, bkCoinLog, bkCariSelisih, tglJam};
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,7 +1,7 @@
 // MEGA GROUP SELISIH — tampilan + alur Cek Buku
 (function () {
 'use strict';
-const VERSI_WEB = '1.3.3';
+const VERSI_WEB = '1.3.4';
 const M = window.MGS, N = window.NET, $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {stRp, clRp, formatRibuan, clAwal, clAkhir, stHariWIB, stGeser, stJamWIB, BK_TOL} = M;
@@ -149,9 +149,12 @@ async function hitung(){
     const cl = await pCl; if(!aktif()) return;
     M.bkCoinLog(r, cl); render();
     // v1.3.0: WD yang di-confirm lalu di-adjust balik ke member -> bukan selisih
-    if(sum.tot.adjDep > 0 || sum.tot.adjWd > 0 || r.coinH.upcut.length){
+    {
       status('⏳ Cek WD yang di-confirm lalu di-adjust balik (Transaction New Record)…');
-      try{ r.wdAdj = await bo.wdAdjust(tgl); if(!aktif()) return; M.bkWdPakaiAdjust(r, r.wdAdj); }
+      try{
+        r.wdAdj = await bo.wdAdjust(tgl); if(!aktif()) return; M.bkWdPakaiAdjust(r, r.wdAdj);
+        if(r.coin && r.coin.raw) r.tidWd = M.bkCekTidWd(r.coin.raw, r.wdAdj.wd, new Set(r.wdAdj.pairs.map(p => p.wdTid)));
+      }
       catch(e){ r.wdAdjErr = e.message; }
       render();
     }
@@ -272,7 +275,16 @@ function render(){
     const pas = r.coin ? M.bkPasangAdj(r.coinH.upcut, r.wdAdj ? r.coin.cl.filter(y => !r.wdAdj.tid.has(y.tid)) : r.coin.cl, r.wdAdj ? (r.wdAdj.adj || []).filter(y => !r.wdAdj.tid.has(y.tid)) : null) : null;
     (pas ? pas.bukuSaja : r.coinH.upcut).forEach(y => baris.push(['COIN', '<span class="k" style="color:var(--bad)">UP / CUT CREDIT buku</span><br><small style="color:var(--dim)">' + (pas ? 'nggak ada Adjustment / WD manual di BO' : 'cek: ada di BO (Adjustment) nggak?') + '</small>', y.user, Math.abs(y.amt), `${esc(y.tab)} baris ${y.row} · ${y.amt < 0 ? 'CUT (−)' : 'UP (+)'}`, '', y.teks]));
     if(pas) pas.boSaja.forEach(y => baris.push(['COIN', `<span class="k" style="color:var(--warn)">Ada di BO · buku nggak</span><br><small style="color:var(--dim)">Credit Log ${esc(y.tipe)} · ${y.arah} · belum dicatat di UP / CUT CREDIT</small>`, y.tid, y.amt, esc(y.t), '', 'oleh ' + y.by]));
+    if(tw) out += `<div class="hint" style="margin-top:10px">🔁 TID WD BO (${tw.nBO}) vs Coin Log (${tw.nCL}): ${tw.boSaja.length + tw.clSaja.length ? tw.boSaja.length + ' cuma di BO · ' + tw.clSaja.length + ' cuma di Coin Log · efek ke Coin Log ' + sgn(tw.efek) : 'semua cocok ✓'}</div>`;
     if(pas && pas.cocok) out += `<div class="hint" style="margin-top:10px">✓ ${pas.cocok} UP / CUT CREDIT buku cocok sama Manual Adjustment (Transaction New Record) / Credit Log (ID / nominal) — nggak masuk tabel.</div>`;
+  }
+  // v1.3.4: TID WD BO vs Coin Log
+  const tw = r.tidWd;
+  if(tw){
+    tw.boSaja.forEach(y => baris.push(['WD', `<span class="k" style="color:var(--warn)">WD confirm di BO · Coin Log tgl ini nggak ada</span><br><small style="color:var(--tx)">${y.clLuar ? 'coin masuk Coin Log ' + esc(y.clLuar.t) + ' (di luar ' + esc(clAwal(r.tgl).slice(5)) + ' – ' + esc(clAkhir(r.tgl).slice(5)) + ')' : 'TID nggak ketemu di Coin Log tgl ini / besok'}${y.refund ? ' · WD ini di-adjust balik' : ''}</small>`,
+      y.user, y.debit, 'TID ' + esc(y.tid) + ' · confirm ' + esc(y.conf), esc(y.fm), '', (y.clLuar ? 'Coin Log ' + y.clLuar.t : 'nggak ada di Coin Log') + ' · confirm BO ' + y.conf]));
+    tw.clSaja.forEach(y => baris.push(['WD', `<span class="k" style="color:var(--warn)">WD di Coin Log tgl ini · BO confirm tgl lain</span><br><small style="color:var(--tx)">${esc(y.tipe)} · ${esc(y.t)}</small>`,
+      y.tid, y.amt, 'Coin Log ' + esc(y.t), '', '', 'Coin Log ' + y.t + ' · TID nggak ada di WD confirm BO ' + r.tgl]));
   }
   if(r.coin) r.coin.aneh.forEach(y => baris.push(['COIN', `<span class="k" style="color:var(--warn)">Credit Log tipe nggak dikenal</span><br><small style="color:var(--dim)">${esc(y.tipe)} · ${y.arah}</small>`, '', y.amt, 'ID ' + esc(y.tid) + ' · ' + esc(y.t), '', 'oleh ' + y.by]));
   if(baris.length){

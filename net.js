@@ -4,6 +4,7 @@
 const M = G.MGS;
 const EXT_ID = 'peeeaaklklponchbbgdkeapgcdaabaek';
 const VERSI_EXT_MIN = '1.0.0';
+const VERSI_EXT_BARU = '1.0.1';   // keep-alive: BO lambat > 30 dtk nggak putus lagi
 const html = t => new DOMParser().parseFromString(t, 'text/html');
 
 function kirim(pesan){
@@ -16,6 +17,7 @@ function kirim(pesan){
         if(le){
           const msg = String(le.message || '');
           if(/maximum allowed size/i.test(msg)) return rej(new Error('data BO kegedean buat dikirim ekstensi (> 64 MB)'));
+          if(/message channel closed/i.test(msg)) return rej(new Error('BO lambat (> 30 dtk) dan ekstensi Jembatan keburu diputus Chrome — update ekstensi ke v' + VERSI_EXT_BARU + ' (download ulang folder ext → ⟳ di chrome://extensions), atau coba lagi'));
           return rej(Object.assign(new Error('ekstensi Jembatan belum terpasang / mati di profile ini' + (msg ? ' (' + msg + ')' : '')), {noExt:true}));
         }
         if(!b) return rej(new Error('ekstensi nggak jawab'));
@@ -106,6 +108,7 @@ function Bo(web){
     let hasil = M.bkWdAdjust(adj, wdD, null);
     // refund WD yang di-confirm kemarin (lewat tengah malam)
     if(hasil.sisa.some(a => !/bronze|bonus|promo/i.test(a.notes))) hasil = M.bkWdAdjust(adj, wdD, await wdList(M.stGeser(tgl, -1)));
+    hasil.wd = wdD || [];
     hasil.adj = (adj || []).filter(y => /adjust/i.test(y.fm) && (y.debit || y.credit));   // v1.3.3: buat cocokin UP / CUT buku
     return hasil;
   }
@@ -158,5 +161,5 @@ async function bukuRobot(sid){
   return {tabs, rumus, note, lock};
 }
 
-G.NET = {EXT_ID, VERSI_EXT_MIN, kirim, lebihBaru, Bo, bukuGoogle, bukuRobot};
+G.NET = {EXT_ID, VERSI_EXT_MIN, VERSI_EXT_BARU, kirim, lebihBaru, Bo, bukuGoogle, bukuRobot};
 })(globalThis);

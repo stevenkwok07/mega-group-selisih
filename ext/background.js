@@ -111,7 +111,10 @@ async function proses(m) {
 
 chrome.runtime.onMessageExternal.addListener((m, sender, balas) => {
   if (!ASAL_OK.test(sender.origin || '')) { balas({ ok: false, err: 'web ini nggak diizinkan' }); return false; }
-  proses(m || {}).then(data => balas({ ok: true, data }), e => balas({ ok: false, err: String(e && e.message || e) }));
+  // v1.0.1: Chrome matiin service worker kalau 30 dtk nggak ada panggilan API ekstensi — BO lambat bikin pesan putus.
+  // Selama nunggu, panggil API ringan tiap 20 dtk biar tetap hidup.
+  const hidup = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20e3);
+  proses(m || {}).then(data => balas({ ok: true, data }), e => balas({ ok: false, err: String(e && e.message || e) })).finally(() => clearInterval(hidup));
   return true;
 });
 chrome.runtime.onStartup.addListener(() => { siapkanAturan().catch(() => {}); });
