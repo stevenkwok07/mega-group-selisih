@@ -23,10 +23,17 @@ const BK_CL_BIASA = /^(deposit|qrishoki withdraw confirmed|promotion|reach to|ca
 const BK_CL_ADJ = /^(adjustment deposit|adjustment withdraw(al)?|withdraw)$/i;
 const BK_TOL = 5;   // toleransi pembulatan coin (rebate BO pakai sen, buku dibulatkan)
 
-function bkPasangAdj(upcut, cl){
-  const sisa = upcut.slice(), boSaja = [], low = v => String(v == null ? '' : v).trim().toLowerCase();
+// v1.3.3: adjNR = Transaction New Record "ALL Adjustment" (ada username). Manual Adjustment debit (tarik dari member)
+// nggak pernah muncul di Credit Log, jadi UP / CUT buku dicocokkan ke sini dulu: UP (+) = debit, CUT (−) = credit.
+function bkPasangAdj(upcut, cl, adjNR){
+  const sisa = upcut.slice(), boSaja = [], low = v => String(v == null ? '' : v).trim().toLowerCase(), tidNR = new Set();
   let cocok = 0;
-  for(const x of cl.filter(y => BK_CL_ADJ.test(y.tipe))){
+  for(const a of (adjNR || [])){
+    const amt = a.debit || a.credit, arah = a.debit ? 1 : -1;
+    const i = sisa.findIndex(y => Math.abs(y.amt) === amt && Math.sign(y.amt) === arah && low(y.user) && low(y.user) === low(a.user));
+    if(i >= 0){ sisa.splice(i, 1); cocok++; if(a.tid) tidNR.add(a.tid); }
+  }
+  for(const x of cl.filter(y => BK_CL_ADJ.test(y.tipe) && !tidNR.has(y.tid))){
     let i = sisa.findIndex(y => Math.abs(y.amt) === x.amt && low(y.user) && low(y.user) === low(x.tid));
     if(i < 0 && !/^withdraw$/i.test(x.tipe)) i = sisa.findIndex(y => Math.abs(y.amt) === x.amt);
     if(i >= 0){ sisa.splice(i, 1); cocok++; } else if(!/^withdraw$/i.test(x.tipe)) boSaja.push(x);   // WD biasa udah dicek di kartu Withdraw

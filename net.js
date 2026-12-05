@@ -106,6 +106,7 @@ function Bo(web){
     let hasil = M.bkWdAdjust(adj, wdD, null);
     // refund WD yang di-confirm kemarin (lewat tengah malam)
     if(hasil.sisa.some(a => !/bronze|bonus|promo/i.test(a.notes))) hasil = M.bkWdAdjust(adj, wdD, await wdList(M.stGeser(tgl, -1)));
+    hasil.adj = (adj || []).filter(y => /adjust/i.test(y.fm) && (y.debit || y.credit));   // v1.3.3: buat cocokin UP / CUT buku
     return hasil;
   }
   async function tes(){ const d = await formSum(); if(!tokDari(d)) throw new Error('halaman BO kebuka tapi nggak ada token — sesi habis?'); return (d.title || '').trim(); }
