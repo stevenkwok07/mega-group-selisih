@@ -7,7 +7,14 @@ const VERSI_EXT_MIN = '1.0.0';
 const VERSI_EXT_BARU = '1.0.1';   // keep-alive: BO lambat > 30 dtk nggak putus lagi
 const html = t => new DOMParser().parseFromString(t, 'text/html');
 
-function kirim(pesan){
+// v1.3.6: pesan putus di tengah (BO lambat / service worker ekstensi di-restart Chrome) -> coba ulang 2x (semua perintah cuma baca)
+async function kirim(pesan){
+  for(let i = 0; ; i++){
+    try{ return await kirim1(pesan); }
+    catch(e){ if(!e.putus || i >= 2) throw e; await new Promise(r => setTimeout(r, 2000)); }
+  }
+}
+function kirim1(pesan){
   return new Promise((res, rej) => {
     const rt = G.chrome && G.chrome.runtime;
     if(!rt || !rt.sendMessage) return rej(Object.assign(new Error('ekstensi Jembatan belum terpasang (atau bukan Chrome)'), {noExt:true}));
@@ -17,7 +24,7 @@ function kirim(pesan){
         if(le){
           const msg = String(le.message || '');
           if(/maximum allowed size/i.test(msg)) return rej(new Error('data BO kegedean buat dikirim ekstensi (> 64 MB)'));
-          if(/message channel closed/i.test(msg)) return rej(new Error('BO lambat (> 30 dtk) dan ekstensi Jembatan keburu diputus Chrome — update ekstensi ke v' + VERSI_EXT_BARU + ' (download ulang folder ext → ⟳ di chrome://extensions), atau coba lagi'));
+          if(/message channel closed/i.test(msg)) return rej(Object.assign(new Error('koneksi ke ekstensi putus 3x (BO lagi lambat banget) — coba lagi sebentar lagi'), {putus:true}));
           return rej(Object.assign(new Error('ekstensi Jembatan belum terpasang / mati di profile ini' + (msg ? ' (' + msg + ')' : '')), {noExt:true}));
         }
         if(!b) return rej(new Error('ekstensi nggak jawab'));
