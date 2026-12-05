@@ -13,7 +13,11 @@ function kirim(pesan){
     try{
       rt.sendMessage(EXT_ID, pesan, b => {
         const le = rt.lastError;
-        if(le) return rej(Object.assign(new Error('ekstensi Jembatan belum terpasang / mati di profile ini'), {noExt:true}));
+        if(le){
+          const msg = String(le.message || '');
+          if(/maximum allowed size/i.test(msg)) return rej(new Error('data BO kegedean buat dikirim ekstensi (> 64 MB)'));
+          return rej(Object.assign(new Error('ekstensi Jembatan belum terpasang / mati di profile ini' + (msg ? ' (' + msg + ')' : '')), {noExt:true}));
+        }
         if(!b) return rej(new Error('ekstensi nggak jawab'));
         if(!b.ok) return rej(new Error(b.err || 'ekstensi error'));
         res(b.data);
@@ -58,9 +62,13 @@ function Bo(web){
     });
     return M.parseSummary(html(await f('/transactions/transaction_ajax', 'POST', body.toString())));
   }
+  // v1.3.2: ditarik per hari (tgl & besoknya terpisah) — 2 hari sekaligus bisa > 64 MB, batas pesan Chrome ke ekstensi.
+  // BO urut terbaru dulu, jadi besok ditaruh di depan.
   async function creditLog(tgl){
-    const tok = await token();
-    return M.parseCreditLog(await f('/agent_credit_logs', 'POST', new URLSearchParams({_token:tok, date:tgl, date_end:M.stGeser(tgl, 1)}).toString()), tgl);
+    const tok = await token(), besok = M.stGeser(tgl, 1);
+    const hari = z => f('/agent_credit_logs', 'POST', new URLSearchParams({_token:tok, date:z, date_end:z}).toString());
+    const [tB, tH] = await Promise.all([besok <= M.stHariWIB(0) ? hari(besok) : Promise.resolve(''), hari(tgl)]);
+    return M.parseCreditLog(tB + tH, tgl);
   }
   // Transaction New Record (status Confirm) tgl itu · pilihFm(options) -> option fund method · reRecord = recordType
   async function nr(tgl, pilihFm, reRecord, namaFm){
