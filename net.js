@@ -3,8 +3,8 @@
 'use strict';
 const M = G.MGS;
 const EXT_ID = 'peeeaaklklponchbbgdkeapgcdaabaek';
-const VERSI_EXT_MIN = '1.1.0';   // v1.1.0: izin halaman BO UG (/transaction_summary, /transaction)
-const VERSI_EXT_BARU = '1.1.0';
+const VERSI_EXT_MIN = '1.2.0';   // v1.2.0: izin Credit Logs BO UG (/agent_credit_logs/<ID agent>) · v1.1.0: halaman BO UG (/transaction_summary, /transaction)
+const VERSI_EXT_BARU = '1.2.0';
 const html = t => new DOMParser().parseFromString(t, 'text/html');
 
 // v1.3.6: pesan putus di tengah (BO lambat / service worker ekstensi di-restart Chrome) -> coba ulang 2x (semua perintah cuma baca)
@@ -92,10 +92,22 @@ function Bo(web){
   }
   // v1.3.2: ditarik per hari (tgl & besoknya terpisah) — 2 hari sekaligus bisa > 64 MB, batas pesan Chrome ke ekstensi.
   // BO urut terbaru dulu, jadi besok ditaruh di depan.
+  // v1.5.1 (WDM v2.77.1): BO UG nolak POST /agent_credit_logs (500 Method Not Allowed) -> halamannya POST ke
+  // /agent_credit_logs/<ID agent>. ID dibaca dari halaman GET /agent_credit_logs (sekali). BO GIGA tetap /agent_credit_logs.
+  let clPathP = null;
+  function clPath(){
+    if(!clPathP){
+      clPathP = f('/agent_credit_logs').then(t => { const m = t.match(/agent_credit_logs\/(\d+)/); return m ? '/agent_credit_logs/' + m[1] : '/agent_credit_logs'; });
+      clPathP.catch(() => { clPathP = null; });
+    }
+    return clPathP;
+  }
   async function creditLog(tgl){
-    const tok = await token(), besok = M.stGeser(tgl, 1);
-    const hari = z => f('/agent_credit_logs', 'POST', new URLSearchParams({_token:tok, date:z, date_end:z}).toString());
-    const [tB, tH] = await Promise.all([besok <= M.stHariWIB(0) ? hari(besok) : Promise.resolve(''), hari(tgl)]);
+    const [tok, path] = await Promise.all([token(), clPath()]), besok = M.stGeser(tgl, 1);
+    const hari = z => f(path, 'POST', new URLSearchParams({_token:tok, date:z, date_end:z}).toString());
+    let tB, tH;
+    try{ [tB, tH] = await Promise.all([besok <= M.stHariWIB(0) ? hari(besok) : Promise.resolve(''), hari(tgl)]); }
+    catch(e){ if(/path BO nggak diizinkan/.test(e.message)) throw new Error('Credit Logs BO UG butuh Jembatan v' + VERSI_EXT_MIN + ' — download ulang folder ext lalu klik ⟳ di chrome://extensions'); throw e; }
     return M.parseCreditLog(tB + tH, tgl);
   }
   // Transaction New Record (status Confirm) tgl itu · pilihFm(options) -> option fund method · reRecord = recordType

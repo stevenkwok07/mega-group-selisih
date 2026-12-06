@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MEGA GROUP SELISIH — Jembatan",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Jembatan web MEGA GROUP SELISIH: ambil data BO & Google Sheet pakai login profile Chrome ini (atau cookie tempel).",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA58MPGRkDBKfKyJA/qmNI/DbK7to4syzhyRlFfJzmDz4OVjHmh7v9CfeSBwY3xThQwmdPnMbvCh2tQE0lnZSpN0n3noBug0apyvZtyHdkRZJpGFCxGSFBuEynvPgDvGyRc6za/vCfvHopuHPo3Qj4Hu9S8NXLx2S6mYLSeaOHcIhqY1LkbOmE1ew+FonoqyzFfwPHsiD2Tssj/todLR5B6U4Nvo7/CAvX+G1JxHNLQaa/H+0WfexLzUfcaTUjeycH111mDwFami4Ybi8AFMAKWilAoNJC7rDBoZ7faVScJocMp0InOXUU8jtDqQB1SmYO2roNyUiYV1jVlHIgUvGnkwIDAQAB",
   "action": { "default_title": "Buka MEGA GROUP SELISIH" },

@@ -42,4 +42,4 @@ Cookie dan kunci robot disimpan di ekstensi (PC itu saja), tidak di web dan tida
 | `app.js`, `app.css`, `index.html` | tampilan |
 | `ext/` | ekstensi Jembatan (ID tetap `peeeaaklklponchbbgdkeapgcdaabaek`) |
 
-Jembatan hanya menerima perintah dari web ini, dan hanya bisa **membaca** halaman BO yang dipakai Cek Buku: Transaction Summary, Transaction New Record, dan Credit Logs (GIGA & UG, sejak Jembatan v1.1.0).
+Jembatan hanya menerima perintah dari web ini, dan hanya bisa **membaca** halaman BO yang dipakai Cek Buku: Transaction Summary, Transaction New Record, dan Credit Logs (GIGA & UG; Credit Logs UG butuh Jembatan v1.2.0).

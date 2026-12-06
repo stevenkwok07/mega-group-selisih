@@ -67,8 +67,9 @@ async function proses(m) {
       const cfg = await ambilCfg(), w = (cfg.webs || []).find(x => x.id === m.web);
       if (!w || !w.bo) throw new Error('web belum disimpan / link BO kosong');
       // cuma halaman yang dipakai Cek Buku (baca data) — jembatan nggak bisa dipakai buat confirm / ubah apa pun di BO
+      // v1.2.0: + /agent_credit_logs/<ID agent> (Credit Logs BO UG)
       // v1.1.0: + BO UG (/transaction_summary(_ajax), /transaction(_ajax) = Transaction New Record)
-      if (!/^\/(transactions\/transaction(_ajax|_new_record|_new_record_ajax)?|transaction(_summary)?(_ajax)?|agent_credit_logs)$/.test(m.path || '')) throw new Error('path BO nggak diizinkan: ' + m.path);
+      if (!/^\/(transactions\/transaction(_ajax|_new_record|_new_record_ajax)?|transaction(_summary)?(_ajax)?|agent_credit_logs(\/\d+)?)$/.test(m.path || '')) throw new Error('path BO nggak diizinkan: ' + m.path);
       if (w.mode === 'cookie' && !w.cookie) throw new Error('login BO = cookie tempel, tapi cookie belum ditempel');
       const res = await fetch(w.bo + m.path, { method: m.method || 'GET', credentials: w.mode === 'cookie' ? 'omit' : 'include', cache: 'no-store',
         headers: m.method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' } : {},
