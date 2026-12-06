@@ -3,8 +3,8 @@
 'use strict';
 const M = G.MGS;
 const EXT_ID = 'peeeaaklklponchbbgdkeapgcdaabaek';
-const VERSI_EXT_MIN = '1.0.0';
-const VERSI_EXT_BARU = '1.0.1';   // keep-alive: BO lambat > 30 dtk nggak putus lagi
+const VERSI_EXT_MIN = '1.1.0';   // v1.1.0: izin halaman BO UG (/transaction_summary, /transaction)
+const VERSI_EXT_BARU = '1.1.0';
 const html = t => new DOMParser().parseFromString(t, 'text/html');
 
 // v1.3.6: pesan putus di tengah (BO lambat / service worker ekstensi di-restart Chrome) -> coba ulang 2x (semua perintah cuma baca)
@@ -46,17 +46,36 @@ function Bo(web){
     return r.text;
   }
   const tokDari = d => ((d.querySelector('meta[name="csrf-token"]') || {}).content) || ((d.querySelector('input[name="_token"]') || {}).value) || '';
-  const formSum = async () => {
-    try{ return html(await f('/transactions/transaction')); }
-    catch(e){ if(e.s404) throw new Error('Transaction Summary baru support BO GIGA (/transactions/transaction)'); throw e; }
-  };
+  // v1.5.0: BO GIGA (/transactions/…) atau BO UG (/transaction_summary, /transaction). Dicoba GIGA dulu, nggak ada -> UG.
+  const P_GIGA = {nama:'GIGA', sum:'/transactions/transaction', sumAjax:'/transactions/transaction_ajax', nr:'/transactions/transaction_new_record', nrAjax:'/transactions/transaction_new_record_ajax'};
+  const P_UG = {nama:'UG', sum:'/transaction_summary', sumAjax:'/transaction_summary_ajax', nr:'/transaction', nrAjax:'/transaction_ajax'};
+  const adaForm = t => /id=["']searchForm["']/.test(t);
+  let pathP = null;
+  function jenis(){
+    if(!pathP){
+      pathP = (async () => {
+        let e0 = null;
+        try{ if(adaForm(await f(P_GIGA.sum))) return P_GIGA; }
+        catch(e){ if(!e.s404 && !/BO HTTP|path BO/.test(e.message)) throw e; e0 = e; }
+        try{ if(adaForm(await f(P_UG.sum))) return P_UG; }
+        catch(e){
+          if(/path BO nggak diizinkan/.test(e.message)) throw new Error('BO UG butuh Jembatan v' + VERSI_EXT_MIN + ' — download ulang folder ext lalu klik ⟳ di chrome://extensions');
+          throw e0 && !e0.s404 ? e0 : e;
+        }
+        throw new Error('halaman Transaction Summary nggak ketemu (bukan BO GIGA / UG, atau sesi BO habis)');
+      })();
+      pathP.catch(() => { pathP = null; });
+    }
+    return pathP;
+  }
+  const formSum = async () => html(await f((await jenis()).sum));
   function token(){
     if(!tokP){ tokP = formSum().then(d => { const k = tokDari(d); if(!k) throw new Error('token BO nggak ketemu (sesi habis?)'); return k; }); tokP.catch(() => { tokP = null; }); }
     return tokP;
   }
   async function summary(tgl, dari){
     const d0 = await formSum();
-    const fm = [...d0.forms].find(x => /transaction_ajax/.test(x.getAttribute('action')||'')) || d0.getElementById('searchForm');
+    const fm = [...d0.forms].find(x => /transaction(_summary)?_ajax/.test(x.getAttribute('action')||'')) || d0.getElementById('searchForm');
     if(!fm) throw new Error('form Transaction Summary nggak ketemu (sesi BO habis?)');
     const tok = tokDari(d0), body = new URLSearchParams();
     [...fm.elements].forEach(el => {
@@ -69,7 +88,7 @@ function Bo(web){
       else if(el.name === 'status'){ const o = [...el.options].find(o => /^confirm/i.test(o.text.trim())); if(o) v = o.value; }
       if(!body.has(el.name)) body.append(el.name, v);   // form punya _token dobel
     });
-    return M.parseSummary(html(await f('/transactions/transaction_ajax', 'POST', body.toString())));
+    return M.parseSummary(html(await f((await jenis()).sumAjax, 'POST', body.toString())));
   }
   // v1.3.2: ditarik per hari (tgl & besoknya terpisah) — 2 hari sekaligus bisa > 64 MB, batas pesan Chrome ke ekstensi.
   // BO urut terbaru dulu, jadi besok ditaruh di depan.
@@ -81,7 +100,7 @@ function Bo(web){
   }
   // Transaction New Record (status Confirm) tgl itu · pilihFm(options) -> option fund method · reRecord = recordType
   async function nr(tgl, pilihFm, reRecord, namaFm){
-    const d0 = html(await f('/transactions/transaction_new_record')), fm = d0.getElementById('searchForm');
+    const P = await jenis(), d0 = html(await f(P.nr)), fm = d0.getElementById('searchForm');
     if(!fm) throw new Error('form Transaction New Record nggak ketemu');
     const tok = tokDari(d0);
     const sel = n => fm.querySelector(`[name="${n}"]`);
@@ -101,11 +120,10 @@ function Bo(web){
       body.append(el.name, v);
     });
     body.append('fund_methods[]', fmOpt.value); body.append('promo_data', '');
-    return html(await f('/transactions/transaction_new_record_ajax', 'POST', body.toString()));
+    return html(await f(P.nrAjax, 'POST', body.toString()));
   }
-  const up = s => String(s||'').trim().toUpperCase().replace(/\s+/g,' ');
   async function detail(tgl, label){
-    return M.parseDetail(await nr(tgl, o => o.find(x => up(x.value) === up(label)), /credit/i, label));
+    return M.parseDetail(await nr(tgl, o => M.bkOpsiFm(o, label), /credit/i, label));
   }
   // WD Confirm semua fund method / Manual Adjustment tgl itu
   const wdList = tgl => nr(tgl, o => o.find(x => x.value === 'all' || /^all$/i.test(x.text.trim())), /debit/i, 'ALL').then(M.parseNR);
@@ -124,7 +142,7 @@ function Bo(web){
   let formNRP = null;
   function formNR(){
     if(!formNRP){
-      formNRP = f('/transactions/transaction_new_record').then(t => {
+      formNRP = jenis().then(P => f(P.nr).then(t => [P, t])).then(([P, t]) => {
         const d = html(t), fm = d.getElementById('searchForm');
         if(!fm) throw new Error('form Transaction New Record nggak ketemu');
         const opsi = n => [...((fm.querySelector(`[name="${n}"]`)||{}).options||[])];
@@ -137,7 +155,7 @@ function Bo(web){
           const ty = (el.type||'').toLowerCase(); if(/^(submit|button|file|checkbox|radio)$/.test(ty)) return;
           pairs.push([el.name, el.tagName === 'SELECT' ? (([...el.options].find(o => o.selected) || el.options[0] || {}).value || '') : (el.value || '')]);
         });
-        return {pairs, tok:tokDari(d), debit:debit ? debit.value : '', confirm:confirm.value, fmAll:fmAll ? fmAll.value : 'all'};
+        return {pairs, tok:tokDari(d), debit:debit ? debit.value : '', confirm:confirm.value, fmAll:fmAll ? fmAll.value : 'all', ajax:P.nrAjax};
       });
       formNRP.catch(() => { formNRP = null; });
     }
@@ -161,7 +179,7 @@ function Bo(web){
           body.append(k, v);
         });
         body.append('fund_methods[]', F.fmAll); body.append('promo_data', '');
-        try{ out.push(...M.parseNRJam(await f('/transactions/transaction_new_record_ajax', 'POST', body.toString()))); }
+        try{ out.push(...M.parseNRJam(await f(F.ajax, 'POST', body.toString()))); }
         catch(e){ gagal = gagal || e.message; }
       }
     };
@@ -181,7 +199,7 @@ function Bo(web){
     return (await nrJam(tgl, false)).filter(x => x.tid && (x.debit || x.credit)).map(x => ({tid:x.tid, user:x.user, debit:x.debit, credit:x.credit, fm:x.fm, conf:x.conf}))
       .filter(x => { const k = x.tid.toLowerCase(); if(lihat.has(k)) return false; lihat.add(k); return true; });
   }
-  async function tes(){ const d = await formSum(); if(!tokDari(d)) throw new Error('halaman BO kebuka tapi nggak ada token — sesi habis?'); return (d.title || '').trim(); }
+  async function tes(){ const d = await formSum(); if(!tokDari(d)) throw new Error('halaman BO kebuka tapi nggak ada token — sesi habis?'); return (d.title || '').trim() + ' · BO ' + (await jenis()).nama; }
   return {summary, creditLog, detail, wdAdjust, wdBO, nrSemua, tes};
 }
 

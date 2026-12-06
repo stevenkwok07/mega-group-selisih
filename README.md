@@ -1,6 +1,6 @@
 # MEGA GROUP SELISIH
 
-Web **Cek Buku**: buku (Google Sheet) vs BO. Isinya COIN buku vs Coin Log, deposit per fund method, withdraw, promotion, rebate, coin harian (+ kumulatif), dan Credit Log ber-ID. Hitungannya sama persis dengan Cek Buku di WD Auto Manager v2.75.5: WD per ID + nyebrang tengah malam, saling nutup per user, Coin Log vs BO per TID, dan rincian selisih COIN.
+Web **Cek Buku**: buku (Google Sheet) vs BO. Isinya COIN buku vs Coin Log, deposit per fund method, withdraw, promotion, rebate, coin harian (+ kumulatif), dan Credit Log ber-ID. Bisa buat BO **GIGA** dan BO **UG** (dideteksi otomatis). Hitungannya sama persis dengan Cek Buku di WD Auto Manager v2.77.0: WD per ID + nyebrang tengah malam, saling nutup per user, Coin Log vs BO per TID, dan rincian selisih COIN.
 
 **Web:** https://stevenkwok07.github.io/mega-group-selisih/
 
@@ -42,4 +42,4 @@ Cookie dan kunci robot disimpan di ekstensi (PC itu saja), tidak di web dan tida
 | `app.js`, `app.css`, `index.html` | tampilan |
 | `ext/` | ekstensi Jembatan (ID tetap `peeeaaklklponchbbgdkeapgcdaabaek`) |
 
-Jembatan hanya menerima perintah dari web ini, dan hanya bisa **membaca** halaman BO yang dipakai Cek Buku: Transaction Summary, Transaction New Record, dan Credit Logs.
+Jembatan hanya menerima perintah dari web ini, dan hanya bisa **membaca** halaman BO yang dipakai Cek Buku: Transaction Summary, Transaction New Record, dan Credit Logs (GIGA & UG, sejak Jembatan v1.1.0).

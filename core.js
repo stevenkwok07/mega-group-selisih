@@ -155,7 +155,17 @@ function bkKunci(s){
   let k = bkUp(s).replace(/[^A-Z0-9 \-]/g, '').replace(/^(BANK|E-?WALLET|PULSA|BCA BOT WD|BOT WD)\s+/, '').replace(/\s+\d+$/, '').trim();
   return BK_ALIAS[k] || k;
 }
-const bkKunciBO = label => { const p = label.split(' / ').map(x => x.trim()); return bkKunci(/^(bank|e-?wallet|pulsa|crypto.*)$/i.test(p[0]) ? (p[1] || p[0]) : p[0]); };
+// v1.5.0 (WDM v2.77.0): BO UG -> "Payment Gateway / NETZPAY", "Promo / …" (GIGA: "Bank / BCA", "E-wallet / DANA")
+const bkKunciBO = label => { const p = label.split(' / ').map(x => x.trim()); return bkKunci(/^(bank|e-?wallet|pulsa|crypto.*|payment gateway|promo)$/i.test(p[0]) ? (p[1] || p[0]) : p[0]); };
+// label Transaction Summary -> option fund method Transaction New Record.
+//   GIGA: value = label ("Bank / BCA") · UG: value kode (bank1268 / ewallet286 / pg_50), teksnya "BCA" / "OVO E-Wallet" / "ALL NETZPAY"
+function bkOpsiFm(opts, label){
+  const sama = opts.find(x => bkUp(x.value) === bkUp(label)); if(sama) return sama;
+  const k = bkKunciBO(label), pg = /^payment gateway\s*\//i.test(label);
+  const kOpt = o => bkKunci(bkUp(o.text).replace(/^ALL\s+/, '').replace(/\s+(E-?WALLET|PULSA)$/, ''));
+  const cocok = opts.filter(o => !/^all$/i.test(o.value) && !/^\d+$/.test(o.value) && kOpt(o) === k);
+  return cocok.find(o => pg === /^pg_/i.test(o.value)) || cocok[0];
+}
 const bkSama = (a, b) => { a = a.replace(/[\s-]/g,''); b = b.replace(/[\s-]/g,''); return a === b || (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)); };
 
 // baca buku tanggal tgl -> {kol:{KUNCI:{dep, wd, buku:[], luar:[], akun, tab}}, upcut:[], promo, rebate, info, tot, cum, coin}
@@ -719,7 +729,7 @@ function bkCoinLog(r, cl){
 }
 
 G.MGS = {stHariWIB, stGeser, stJamWIB, slWIB, formatRibuan, stRp, clRp, angka, clAwal, clAkhir, BK_TOL,
-  bkSheetId, bkTabTrx, bkKolAkhir, bkWorkbook, bkRange, bkTgl, bkAngka, bkKunci, bkKunciBO, bkSama, bkBaca, bkTopUp, bkCoinBuku, bkPasangAdj, bkCocok,
+  bkSheetId, bkTabTrx, bkKolAkhir, bkWorkbook, bkRange, bkTgl, bkAngka, bkKunci, bkKunciBO, bkOpsiFm, bkSama, bkBaca, bkTopUp, bkCoinBuku, bkPasangAdj, bkCocok,
   parseSummary, parseCreditLog, parseNRJam, parseDetail, parseNR, bkWdAdjust, bkWdPakaiAdjust, bkWdSel, boDari, bkGabung, bkRentangCum, bkCoinLog, bkCariSelisih, tglJam,
   bkSubset, normTid, bkLogVsBO, bkWdCari, bkNetUser, bkWdNutup, bkRinciCoin};
 })(typeof globalThis !== 'undefined' ? globalThis : this);
