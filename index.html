@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=1.6.0">
+<link rel="stylesheet" href="app.css?v=1.6.1">
 </head>
 <body>
 <div class="bg-grid"></div><div class="bg-glow"></div>
@@ -16,7 +16,7 @@
   <div class="banner-in">
     <div class="tag">◆ BUKU vs BO ◆</div>
     <h1 class="glitch" data-text="MEGA GROUP SELISIH">MEGA GROUP SELISIH</h1>
-    <div class="sub">CEK BUKU · COIN LOG · DEPOSIT · WITHDRAW · PROMO · REBATE · CREDIT LOG</div>
+    <div class="sub">BUKU vs BO · COIN LOG · PG · PROMO · REBATE · CARI SELISIH PER ID</div>
   </div>
   <div class="pill" id="ext-pill">⏳ cek jembatan…</div>
 </header>
@@ -107,7 +107,8 @@
     </section>
 
     <!-- cek buku -->
-    <section class="panel ctrl">
+    <!-- v1.6.1: ⚡ CEK BUKU lama disembunyiin, sekarang cuma 📒 Buku vs BO -->
+    <section class="panel ctrl" hidden>
       <button class="btn ghost sm" id="t-prev" type="button" title="Tanggal sebelumnya">◀</button>
       <input type="date" id="t-tgl">
       <button class="btn ghost sm" id="t-next" type="button" title="Tanggal berikutnya">▶</button>
@@ -116,10 +117,10 @@
       <span class="grow"></span>
       <button class="btn big" id="go" type="button">⚡ CEK BUKU</button>
     </section>
-    <div class="status" id="st"></div>
+    <div class="status" id="st" hidden></div>
 
-    <section class="grid" id="grid"></section>
-    <section id="hasil"></section>
+    <section class="grid" id="grid" hidden></section>
+    <section id="hasil" hidden></section>
     <section class="panel" id="bv"><h2>📒 BUKU vs BO <small>· 🪙 Coin Log per TID — coin buku vs saldo akhir Coin Log (target 0), PG total, sisanya cari selisih per USER ID + lintas tanggal</small></h2></section>
   </div>
 </main>
@@ -127,9 +128,9 @@
 <footer>MEGA GROUP SELISIH · web <span id="v-web"></span> · jembatan <span id="v-ext">-</span></footer>
 <div class="toast" id="toast"></div>
 
-<script src="core.js?v=1.6.0"></script>
-<script src="net.js?v=1.6.0"></script>
-<script src="bvbo.js?v=1.6.0"></script>
-<script src="app.js?v=1.6.0"></script>
+<script src="core.js?v=1.6.1"></script>
+<script src="net.js?v=1.6.1"></script>
+<script src="bvbo.js?v=1.6.1"></script>
+<script src="app.js?v=1.6.1"></script>
 </body>
 </html>
