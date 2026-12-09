@@ -1,7 +1,7 @@
 // MEGA GROUP SELISIH — tampilan + alur Cek Buku
 (function () {
 'use strict';
-const VERSI_WEB = '1.5.1';
+const VERSI_WEB = '1.6.0';
 const M = window.MGS, N = window.NET, $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const {stRp, clRp, formatRibuan, clAwal, clAkhir, stHariWIB, stGeser, stJamWIB, BK_TOL} = M;
@@ -391,6 +391,10 @@ $('#go').addEventListener('click', () => hitung());
     cfg = await N.kirim({op:'cfg'});
     if(!cfg.aktif && cfg.webs.length) cfg.aktif = cfg.webs[0].id;
     $('#app').hidden = false; chips(); isiForm();
+    // v1.6.0: 📒 Buku vs BO (sama kayak WD Auto Manager v2.89.0) — BO & buku ikut web yang dipilih
+    window.BVBO.pasang({mount: $('#bv'), bo: () => { const w = webAktif(); if(!w) throw new Error('Simpan web dulu (Link BO + Link buku)'); return N.Bo(w); },
+      buku: () => { const w = webAktif(); return w ? ambilBuku(w) : Promise.reject(new Error('Simpan web dulu')); },
+      nama: () => { const w = webAktif(); return String((w && (w.nama || w.bo)) || 'web').replace(/[^A-Za-z0-9]+/g, '-'); }});
     if(webAktif()){ $('#setup-isi').hidden = true; $('#setup-toggle').textContent = '▸ Tampilkan'; }
   }catch(e){
     pill.textContent = '🔴 Jembatan belum terpasang'; pill.className = 'pill bad';

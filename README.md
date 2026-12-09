@@ -4,6 +4,14 @@ Web **Cek Buku**: buku (Google Sheet) vs BO. Isinya COIN buku vs Coin Log, depos
 
 **Web:** https://stevenkwok07.github.io/mega-group-selisih/
 
+## 📒 Buku vs BO (v1.6.0)
+
+Bagian bawah web (sama kayak WD Auto Manager v2.89.0 menu Selisih → 📒 Buku vs BO). Pakai web, BO & buku yang dipilih di atas, tanggal & tombol 🔍 Cek sendiri.
+- COIN buku s/d tanggal (rumus A3, range terbuka, B1 tiap tab) vs saldo akhir Coin Log → target **0**, plus "selisih baru dari mana".
+- Payment gateway (QRISHOKI, WD QRISHOKI, NETZPAY, …), Promotion, Rebate, Reff = total. Sisanya **per USER ID** (kayak PAGE CARI SELISIH), adjustment ikut, Notes BO, ⚠ DOUBLE?, ✓ lintas tanggal.
+- Coin Log vs BO per TID (arah kebalik: BO Credit = Coin Log Debit).
+- Nggak perlu update ekstensi (path BO-nya udah diizinin Jembatan v1.2.0).
+
 ## Pasang (sekali per profile Chrome)
 
 1. Download ZIP repo ini (Code → Download ZIP), lalu ekstrak.

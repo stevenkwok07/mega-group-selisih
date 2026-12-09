@@ -212,7 +212,8 @@ function Bo(web){
       .filter(x => { const k = x.tid.toLowerCase(); if(lihat.has(k)) return false; lihat.add(k); return true; });
   }
   async function tes(){ const d = await formSum(); if(!tokDari(d)) throw new Error('halaman BO kebuka tapi nggak ada token — sesi habis?'); return (d.title || '').trim() + ' · BO ' + (await jenis()).nama; }
-  return {summary, creditLog, detail, wdAdjust, wdBO, nrSemua, tes};
+  // v1.6.0: raw = request BO apa aja yang diizinkan Jembatan (dipakai 📒 Buku vs BO), jenis = BO GIGA / UG
+  return {summary, creditLog, detail, wdAdjust, wdBO, nrSemua, tes, raw:f, jenis};
 }
 
 // ---------- Google Sheet ----------
